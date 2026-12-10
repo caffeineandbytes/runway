@@ -18,8 +18,9 @@ The repo is public. A secret must be caught before it reaches a commit, not only
 
 | Topic | Choice |
 |---|---|
-| Python | 3.14, managed by uv, pinned in `.python-version`. `uv.lock` committed |
-| Node | 24 LTS, pinned in `.nvmrc` and `engines`. pnpm, `pnpm-lock.yaml` committed |
+| Tool versions | `mise.toml` pins exact versions of Node, pnpm, uv, and gitleaks. Local and CI both install from it |
+| Python | 3.14, pinned in `.python-version`, installed by uv (not mise). `uv.lock` committed |
+| Node | 24 LTS, via mise. pnpm, `pnpm-lock.yaml` committed. No `.nvmrc` |
 | Database | PostgreSQL 18 image in `compose.yaml`, host port 5433 (avoids a local Postgres on 5432) |
 | DB access | Synchronous: plain `def` routes, SQLAlchemy 2.0 sync sessions, psycopg 3 |
 | Migrations | Alembic, initialized with an empty baseline. First tables come in chunk 3 |
@@ -36,10 +37,10 @@ xcode-select --install
 ```
 
 ```bash
-brew install uv node@24 pnpm gitleaks gh
+brew install mise gh
 ```
 
-Plus Docker Desktop or OrbStack. uv installs Python. Pyright, Ruff, import-linter, pre-commit, and pip-audit are backend dev dependencies, not global installs.
+Plus Docker Desktop or OrbStack. Don't install Node, pnpm, uv, or gitleaks with Homebrew: `make dev` runs `mise install`, which gets the versions in `mise.toml`. uv installs Python. Pyright, Ruff, import-linter, pre-commit, and pip-audit are backend dev dependencies, not global installs.
 
 ## Scope
 
@@ -61,7 +62,7 @@ frontend/
 .github/workflows/ci.yml, .github/dependabot.yml
 .claude/settings.json
 .pre-commit-config.yaml, .gitleaks.toml
-compose.yaml, .env.example, .gitignore, Makefile
+compose.yaml, .env.example, .gitignore, Makefile, mise.toml, .python-version
 ```
 
 `.gitignore` covers `.env`, `.env.*` (except `.env.example`), `private/`, `.venv/`, `node_modules/`, build output, and test reports.
@@ -96,7 +97,7 @@ compose.yaml, .env.example, .gitignore, Makefile
 
 | Target | Does |
 |---|---|
-| `dev` | Check that Docker is running, `uv sync`, `pnpm install`, copy `.env.example` to `.env` if missing, install the pre-commit hook, `docker compose up -d --wait`, `alembic upgrade head`, then run uvicorn with reload and Vite together. Ctrl-C stops both |
+| `dev` | Check that Docker is running, `mise install`, `uv sync`, `pnpm install`, copy `.env.example` to `.env` if missing, install the pre-commit hook, `docker compose up -d --wait`, `alembic upgrade head`, then run uvicorn with reload and Vite together. Ctrl-C stops both |
 | `check` | Ruff check, Ruff format check, Pyright, import-linter, pytest (not `db`), API types drift check, ESLint, `tsc`, Vitest |
 | `test-db` | pytest `-m db` against the compose database |
 | `e2e` | Playwright against a running backend and frontend |
@@ -104,11 +105,11 @@ compose.yaml, .env.example, .gitignore, Makefile
 | `audit` | pip-audit and `pnpm audit --audit-level=high` |
 | `db-reset` | Drop the compose volume and migrate from scratch, after a confirmation prompt |
 
-Each target exits non-zero on the first failure. The drift check runs `api-types` into a temporary directory and compares the result with the committed files, so `make check` never changes tracked files.
+Each target exits non-zero on the first failure. Targets run tools through `mise exec --`, so they work whether or not the shell has mise activated. The drift check runs `api-types` into a temporary directory and compares the result with the committed files, so `make check` never changes tracked files.
 
 ### CI
 
-`.github/workflows/ci.yml`, on pushes and pull requests. Top-level `permissions: contents: read`. Third-party actions pinned by commit SHA. uv and pnpm caches keyed on the lockfiles.
+`.github/workflows/ci.yml`, on pushes and pull requests. Top-level `permissions: contents: read`. Third-party actions pinned by commit SHA. Every job installs tools with `jdx/mise-action` from `mise.toml`, not with `setup-node` or `setup-python`, so CI can't drift from local versions. uv and pnpm caches keyed on the lockfiles.
 
 | Job | Fails when |
 |---|---|
@@ -156,6 +157,7 @@ Replace "nothing to run" with the prerequisites, `make dev`, the other make targ
 - **Indirect imports:** `core` importing another `finance` module that imports the database is caught (import-linter follows `finance.*` imports transitively).
 - **Test secrets:** the fake secret for the gitleaks test is built at runtime, never stored in a file. `.gitleaks.toml` does not allowlist `backend/` or `frontend/`.
 - **Push protection first:** a planted secret may be blocked at push before CI runs. That also counts as caught.
+- **One source per version:** Node, pnpm, uv, and gitleaks versions appear only in `mise.toml`. `package.json` has no `packageManager` field, and `engines` allows Node 24 only, as a guard for anyone running pnpm outside mise.
 - **Stale lockfile:** a dependency added to `pyproject.toml` or `package.json` without updating the lockfile fails CI.
 - **No real data:** no fixtures, sample files, or screenshots with real financial data.
 - **Settings errors:** an invalid `DATABASE_URL` produces an error naming the setting without printing its value.
