@@ -18,8 +18,8 @@ The repo is public. A secret must be caught before it reaches a commit, not only
 
 | Topic | Choice |
 |---|---|
-| Tool versions | `mise.toml` pins exact versions of Node, pnpm, uv, and gitleaks. Local and CI both install from it |
-| Python | 3.14, pinned in `.python-version`, installed by uv (not mise). `uv.lock` committed |
+| Tool versions | `mise.toml` pins exact versions of Python, Node, pnpm, uv, gitleaks, and gh. Local and CI both install from it |
+| Python | 3.14, via mise. uv uses that interpreter and never downloads its own (`python-preference = "only-system"`, `python-downloads = "never"`). `uv.lock` committed |
 | Node | 24 LTS, via mise. pnpm, `pnpm-lock.yaml` committed. No `.nvmrc` |
 | Database | PostgreSQL 18 image in `compose.yaml`, host port 5433 (avoids a local Postgres on 5432) |
 | DB access | Synchronous: plain `def` routes, SQLAlchemy 2.0 sync sessions, psycopg 3 |
@@ -37,10 +37,10 @@ xcode-select --install
 ```
 
 ```bash
-brew install mise gh
+brew install mise
 ```
 
-Plus Docker Desktop or OrbStack. Don't install Node, pnpm, uv, or gitleaks with Homebrew: `make dev` runs `mise install`, which gets the versions in `mise.toml`. uv installs Python. Pyright, Ruff, import-linter, pre-commit, and pip-audit are backend dev dependencies, not global installs.
+Plus Docker Desktop or OrbStack. Homebrew installs only mise. Every other tool comes from `mise.toml`, installed by `mise install`, which `make dev` runs. uv installs the backend's Python packages into the project's virtual environment, and pnpm installs the frontend's packages. Pyright, Ruff, import-linter, pre-commit, and pip-audit are backend dev dependencies, not global installs.
 
 ## Scope
 
@@ -62,7 +62,7 @@ frontend/
 .github/workflows/ci.yml, .github/dependabot.yml
 .claude/settings.json
 .pre-commit-config.yaml, .gitleaks.toml
-compose.yaml, .env.example, .gitignore, Makefile, mise.toml, .python-version
+compose.yaml, .env.example, .gitignore, Makefile, mise.toml
 ```
 
 `.gitignore` covers `.env`, `.env.*` (except `.env.example`), `private/`, `.venv/`, `node_modules/`, build output, and test reports.
@@ -157,7 +157,7 @@ Replace "nothing to run" with the prerequisites, `make dev`, the other make targ
 - **Indirect imports:** `core` importing another `finance` module that imports the database is caught (import-linter follows `finance.*` imports transitively).
 - **Test secrets:** the fake secret for the gitleaks test is built at runtime, never stored in a file. `.gitleaks.toml` does not allowlist `backend/` or `frontend/`.
 - **Push protection first:** a planted secret may be blocked at push before CI runs. That also counts as caught.
-- **One source per version:** Node, pnpm, uv, and gitleaks versions appear only in `mise.toml`. `package.json` has no `packageManager` field, and `engines` allows Node 24 only, as a guard for anyone running pnpm outside mise.
+- **One source per version:** tool versions appear only in `mise.toml`. There is no `.python-version`, and `requires-python` in `pyproject.toml` allows 3.14 only, as a guard. `package.json` has no `packageManager` field, and `engines` allows Node 24 only, as a guard for anyone running pnpm outside mise.
 - **Stale lockfile:** a dependency added to `pyproject.toml` or `package.json` without updating the lockfile fails CI.
 - **No real data:** no fixtures, sample files, or screenshots with real financial data.
 - **Settings errors:** an invalid `DATABASE_URL` produces an error naming the setting without printing its value.
