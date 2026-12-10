@@ -1,0 +1,6 @@
+# gitleaks config: the default rules, with no path allowlists.
+# backend/ and frontend/ must never be allowlisted (backend/tests/test_gitleaks.py checks).
+title = "runway"
+
+[extend]
+useDefault = true

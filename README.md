@@ -2,7 +2,46 @@
 
 Personal finance app that projects account balances, compares what-if plans, and turns receipts into categorized spending.
 
-**Status:** planning. There is no code yet, so there is nothing to run. Progress is tracked in [PLAN.md](PLAN.md).
+**Status:** early. The repo, checks, and CI are in place; features come next. Progress is tracked in [PLAN.md](PLAN.md).
+
+## Getting started (macOS)
+
+Install the Xcode command line tools and [mise](https://mise.jdx.dev/), plus Docker Desktop or OrbStack:
+
+```bash
+xcode-select --install
+```
+
+```bash
+brew install mise
+```
+
+Homebrew installs only mise. Every other tool (Python, Node, pnpm, uv, gitleaks, gh) and its exact version comes from [`mise.toml`](mise.toml). Then, from a fresh clone:
+
+```bash
+make dev
+```
+
+This installs the tools and packages, creates `.env` from `.env.example` if it's missing, installs the gitleaks pre-commit hook, starts PostgreSQL on port 5433, migrates it, and runs the backend (http://localhost:8000) and frontend (http://localhost:5173). Ctrl-C stops both. Running it again is safe.
+
+## Make targets
+
+| Target | Does |
+|---|---|
+| `make dev` | Set up everything and run backend and frontend |
+| `make check` | Ruff, basedpyright, import-linter, pytest, API types drift check, ESLint, `tsc`, Vitest. No Docker needed |
+| `make test-db` | Database tests against the local PostgreSQL |
+| `make e2e` | Playwright against a running backend and frontend |
+| `make api-types` | Regenerate `frontend/openapi.json` and the TypeScript client types after an API change |
+| `make audit` | pip-audit and `pnpm audit` |
+| `make db-reset` | Delete the local database and migrate from scratch (asks first) |
+
+## GitHub settings
+
+Done once by the repository owner, under **Settings**:
+
+- **Advanced Security:** turn on secret scanning, push protection, and Dependabot alerts.
+- **Branches:** protect `main`: require a pull request, and require these status checks: `backend`, `frontend`, `api-types`, `db`, `e2e`, `secrets`, `deps`.
 
 ## Planned features
 

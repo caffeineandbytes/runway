@@ -1,0 +1,12 @@
+# Installed by `make dev`. Stops a commit that contains a secret, before it exists.
+# gitleaks comes from mise.toml, so its version is set in one place.
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: mise exec -- gitleaks git --pre-commit --staged --redact --no-banner --verbose
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]

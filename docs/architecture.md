@@ -95,7 +95,7 @@ Spending is the total of entries in expense categories, so transfers and card pa
 | API | Python with FastAPI and Pydantic |
 | Database | PostgreSQL, with SQLAlchemy for queries and Alembic for migrations |
 | Background jobs | Procrastinate, a job queue that runs on PostgreSQL |
-| Backend checks | pytest, Hypothesis, Pyright (strict), Ruff, import-linter |
+| Backend checks | pytest, Hypothesis, basedpyright (Pyright strict, plus its `reportAny` rule), Ruff, import-linter |
 | Frontend checks | Vitest, ESLint, Playwright for end-to-end tests |
 | API types | TypeScript client generated from FastAPI's OpenAPI schema |
 
