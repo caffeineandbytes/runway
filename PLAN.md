@@ -29,7 +29,7 @@ Size: **S** about one session, **M** two or three, **L** split it if the spec ru
 
 ### Phase 1: Foundations
 
-**☐ 1. Repo and guardrails (S)**
+**[X] 1. Repo and guardrails (S)**
 
 - Build: one repo with `backend/` and `frontend/`, the checks listed in [the stack](docs/architecture.md#stack) behind `make check`, an import-linter rule enforcing the `core` boundary, a generated API client, local PostgreSQL in Docker, CI with tests plus dependency and secret scanning, and the Claude Code settings below.
 - Done when: a fresh clone runs with one command, and CI fails on a planted fake secret, a database import inside `core`, and an API change without regenerated types.
@@ -54,18 +54,18 @@ Size: **S** about one session, **M** two or three, **L** split it if the spec ru
 
 Deny rules don't stop [a script that opens the file itself](https://code.claude.com/docs/en/permissions#read-and-edit), so the [sandbox](https://code.claude.com/docs/en/sandboxing.md) should be on too. Real statements and receipts stay outside the repo folder.
 
-**☐ 2. Money and dates (S)**
+**[ ] 2. Money and dates (S)**
 
 - Build: an immutable `Money` type (add, subtract, negate, compare, allocate) and date helpers on `datetime.date`.
 - Done when: Hypothesis property tests show `allocate` always sums exactly to the input, including negatives and zero weights; mixing currencies raises an error.
 
-**☐ 3. Audit log and database roles (M)**
+**[ ] 3. Audit log and database roles (M)**
 
 - Build: `audit_events` with time, actor (user, import, model, system), action, record, before, after, reason, correlation ID, and a hash chained to the previous event. Two roles: the migration role owns the schema; the app role can only insert and read audit events, ledger entries, and bank lines, and can't delete financial rows. A `verify-audit` command.
 - Done when: the app role's attempts to update or delete an audit event fail; a forced error rolls back the change and its event together; altering a row as the owner makes `verify-audit` name that row.
 - Limit: someone with owner access could rebuild the whole chain, so chunk 6 stores the latest hash outside the database.
 
-**☐ 4. Sign-in and app shell (M)**
+**[ ] 4. Sign-in and app shell (M)**
 
 - Build: passkey sign-in with a recovery path, secure session cookies, CSRF protection, strict content security policy, rate limiting, idempotency keys, a layout that works on phone and desktop screens.
 - Watch for: a passkey is tied to the site's address. The final address has to be chosen before a real passkey is registered in chunk 6.
@@ -73,107 +73,107 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 ### Phase 2: Accounts
 
-**☐ 5. Accounts and ledger (L)**
+**[ ] 5. Accounts and ledger (L)**
 
 - Build: checking, savings, credit card, cash, and category accounts; a starter category list; opening balances; add, change, and void transactions; transfers; pending vs posted; a history panel on each transaction. Each entry has its own date, since a transfer can leave on Friday and arrive on Monday.
 - Done when: the service and the database both reject entries that don't sum to zero; all ledger entries together always sum to zero; transfers and card payments never count as spending; two tabs changing one transaction produce a conflict instead of a lost update.
 
-**☐ 6. Private deployment and backups (M)**
+**[ ] 6. Private deployment and backups (M)**
 
 - Build: deployment with [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) or similar for private HTTPS (leave its public Funnel option off), automatic start after a reboot, disk encryption, nightly encrypted off-site backups of the database and files, latest audit hash saved with each backup, a restore script, and an alert when a backup or job fails.
 - Done when: the app opens on a phone, laptop, and desktop but not from a device outside the VPN; a backup has been restored to a clean machine, balances match, and `verify-audit` passes.
 - **Enter real data only after this chunk.**
 
-**☐ 7. File import (M)**
+**[ ] 7. File import (M)**
 
 - Build: CSV and OFX import by upload or watched folder, a saved column mapping per bank, preview before commit, duplicate detection, undo for a whole batch. Raw rows go into `bank_lines`. New purchases start in an Uncategorized account. When both sides of a transfer arrive from different banks, suggest joining them.
 - Done when: importing the same file twice adds nothing; overlapping date ranges add only new rows; two genuine same-day, same-amount purchases both survive; a transfer imported from both accounts ends up as one transaction.
 
-**☐ 8. Balance checks (S)**
+**[ ] 8. Balance checks (S)**
 
 - Build: enter or import the bank's balance, compare with the calculated one, show the gap. Closing a gap takes an explicit adjustment with a reason. Once a month matches, close it so later changes can't alter it without reopening.
 - Done when: a deliberately missing transaction is flagged with the exact difference and the date range it falls in.
 
 ### Phase 3: Projections
 
-**☐ 9. Recurrence rules (M)**
+**[ ] 9. Recurrence rules (M)**
 
 - Build, in `core`: weekly, every N weeks, twice monthly, monthly, yearly; end dates; weekend shifting; skip, move, or change one occurrence; amount changes from a given date.
 - Watch for: the calendar standard [drops invalid dates](https://rfc-editor.org/errata/eid4271), so a rule for the 31st skips short months. Use "last valid day" instead, calculated from the original date so Jan 31 → Feb 28 → Mar 31 doesn't drift.
 - Done when: tests cover leap years, month ends, year boundaries, and weekend shifts that cross a month; expanding two adjacent ranges equals expanding the combined range.
 
-**☐ 10. Projection engine (M)**
+**[ ] 10. Projection engine (M)**
 
 - Build, in `core`: `project(accounts, schedule, as_of, end_date)` returning daily balances per account and, for each movement, the item that caused it. Each scheduled item moves money from one account to another, like the ledger. Include transfers and card payments. Report the lowest balance, its date, and the first day below a chosen threshold.
 - Done when: ending balance always equals opening balance plus all movements; a transfer changes the total only while it is in transit; results don't depend on input order; a hand-checked three-month example matches to the cent.
 
-**☐ 11. Projection screen (M)**
+**[ ] 11. Projection screen (M)**
 
 - Build: manage recurring and one-time items, pick an end date, see a balance chart and a day list. Clicking a day shows what moved the balance.
 - Done when: going from an empty schedule to a projection takes under five minutes in a phone browser, and `make demo` loads an invented household so the app can be shown without real data.
 - **First useful release: live with it for a week before continuing.**
 
-**☐ 12. Match actual transactions to the schedule (M)**
+**[ ] 12. Match actual transactions to the schedule (M)**
 
 - Build: suggest matches by account, amount tolerance, and date window, for the user to confirm. Unmatched past items show as overdue and stay in the projection as due today until matched or skipped. Detect likely recurring items from history and offer to add them.
 - Done when: a paycheck arriving two days early is counted once, never twice or zero times.
 
 ### Phase 4: Plans
 
-**☐ 13. Plans (M)**
+**[ ] 13. Plans (M)**
 
 - Build: named plans holding ordered changes (add, remove, or modify an item, or add a one-time amount), applied to the baseline by a pure function.
 - Done when: an empty plan equals the baseline exactly; baseline edits flow into plans; a plan change pointing at a removed item shows a conflict instead of vanishing.
 
-**☐ 14. Compare and save (M)**
+**[ ] 14. Compare and save (M)**
 
 - Build: overlay up to four plans; table of ending balance, lowest balance and date, and difference from baseline; an explanation of which changes cause the difference. Save a run with its full inputs, input hash, and engine version. Compare an old run with what actually happened.
 - Done when: re-running a saved projection under its engine version reproduces it exactly, and the listed causes add up to the difference.
 
 ### Phase 5: Receipts
 
-**☐ 15. Categories and splits (S)**
+**[ ] 15. Categories and splits (S)**
 
 - Build: manage the category list (two levels, archive instead of delete), split a transaction across categories, recategorize in bulk, spending by category.
 - Done when: archived categories keep their history, and category totals match the bank account totals for any date range.
 
-**☐ 16. Capture and storage (M)**
+**[ ] 16. Capture and storage (M)**
 
 - Build: phone camera and file upload, several photos per receipt, files stored outside the web root under random names. Check the real file type, cap the size, and re-encode images to strip location data.
 - Done when: a renamed executable, an oversized image, and a duplicate photo are all handled, and files can't be fetched without signing in.
 
-**☐ 17. Extraction (L)**
+**[ ] 17. Extraction (L)**
 
 - Build: a `ReceiptExtractor` interface with a Claude implementation and a fake for tests, run as a background job. Save the raw response, model, and prompt version for each run. Give the model no tools, since a receipt could contain text aimed at it.
 - Watch for: [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs.md) guarantee the JSON's shape, not correct values. They don't enforce numeric limits, and a refusal or token cutoff can still break the schema. Have the model return amounts as printed text and parse them in code.
 - Check with arithmetic, not the model's confidence: lines + tax + tip − discounts = total. Anything else goes to review.
 - Done when: a private set of about 30 real receipts, stored outside the repo (groceries, restaurant with tip, return, long, faded) gives a measured accuracy score that can be rerun whenever the model or prompt changes.
 
-**☐ 18. Review and match (L)**
+**[ ] 18. Review and match (L)**
 
 - Build: image beside editable lines, running total check, suggested bank transaction, category per line. Tax, tip, and discounts are spread across lines with `allocate`. Approval replaces the transaction's category entries.
 - Done when: category entries equal the bank amount to the cent, approving twice changes nothing, and history shows what the model read versus what the user corrected.
 
-**☐ 19. Category rules and auto-approval (M)**
+**[ ] 19. Category rules and auto-approval (M)**
 
 - Build: rules from the user's corrections (merchant + item → category), applied before asking the model. Auto-approve only when the arithmetic checks out, the transaction match is unambiguous, and every line hits a rule. One inbox for everything that needs attention.
 - Done when: each category shows whether a rule, the model, or the user set it, and any automatic approval can be undone.
 
 ### Phase 6: Automation and hardening
 
-**☐ 20. Bank sync (M, optional)**
+**[ ] 20. Bank sync (M, optional)**
 
 - Do this only if file import becomes a chore. Nothing else depends on it.
 - Build: a `BankProvider` interface feeding the chunk 7 import path. Encrypt access tokens with a key kept outside the database. Handle pending transactions that change when they post.
 - Options: [Plaid's Trial plan](https://support.plaid.com/hc/en-us/articles/39994173227159-What-is-the-Plaid-Trial-plan) is free for up to 10 connections in the US and Canada, but [removing one doesn't free its slot](https://support.plaid.com/hc/en-us/articles/39917307426967). [SimpleFIN Bridge](https://beta-bridge.simplefin.org/) is read-only and lists $1.50 a month or $15 a year plus tax.
 - Done when: replaying a sync changes nothing, a pending charge that posts with a different amount updates one record, and an expired connection is clearly visible.
 
-**☐ 21. Audit viewer and export (S)**
+**[ ] 21. Audit viewer and export (S)**
 
 - Build: search by date, record, and actor; trace any balance back to its transactions and their source file or receipt; full export to CSV and JSON, usable to rebuild the ledger without this app. Escape values that a spreadsheet would run as formulas.
 - Done when: any displayed number can be explained without opening the database.
 
-**☐ 22. Security and performance pass (M)**
+**[ ] 22. Security and performance pass (M)**
 
 - Build: a pass through [OWASP ASVS](https://github.com/OWASP/ASVS), and a written threat model (lost phone, stolen backup, malicious upload, leaked API key, compromised dependency), a fix or an accepted-risk note for each, key rotation, a retention setting for receipt images (each deletion is itself audited), load test with 10 years of synthetic data.
 - Done when: the performance targets in [the standards](docs/architecture.md#standards) pass in CI and a key rotation has been rehearsed.
