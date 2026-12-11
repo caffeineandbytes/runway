@@ -31,3 +31,5 @@ junit*.xml
 .idea/
 .vscode/
 .claude/settings.local.json
+# Personal, project-only Claude Code instructions
+CLAUDE.local.md
