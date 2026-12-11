@@ -27,7 +27,7 @@ def fake_github_token() -> str:
 def test_gitleaks_finds_a_planted_secret(repo_root: Path, tmp_path: Path) -> None:
     gitleaks = shutil.which("gitleaks")
     if gitleaks is None:
-        pytest.fail("gitleaks is not on PATH. Run through `mise exec --` (make check does).")
+        pytest.fail("gitleaks is not installed. See README.md, Getting started.")
     (tmp_path / "config.py").write_text(f'GITHUB_TOKEN = "{fake_github_token()}"\n')
     result = subprocess.run(
         [

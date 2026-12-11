@@ -1,0 +1,19 @@
+name: Install gitleaks
+description: >-
+  Builds the gitleaks version pinned as `rev` in .pre-commit-config.yaml. go install checks
+  the source against the Go checksum database, so no binary checksum is kept here.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: stable
+        cache: false
+    - name: Build gitleaks
+      shell: bash
+      run: |
+        version="$(sed -n 's/^ *rev: *v\([0-9.]*\) *$/\1/p' .pre-commit-config.yaml)"
+        test -n "$version" || { echo "No gitleaks rev in .pre-commit-config.yaml" >&2; exit 1; }
+        go install -ldflags "-X github.com/zricethezav/gitleaks/v8/cmd.Version=$version" \
+          "github.com/zricethezav/gitleaks/v8@v$version"
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"

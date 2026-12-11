@@ -16,7 +16,7 @@ from finance.api.openapi import render_openapi
 def generate_types(repo_root: Path, schema: Path, out: Path) -> str:
     pnpm = shutil.which("pnpm")
     if pnpm is None:
-        pytest.fail("pnpm is not on PATH. Run through `mise exec --` (make check does).")
+        pytest.fail("pnpm is not installed. See README.md, Getting started.")
     subprocess.run(
         [pnpm, "exec", "openapi-typescript", str(schema), "--output", str(out)],
         cwd=repo_root / "frontend",

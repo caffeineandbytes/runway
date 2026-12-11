@@ -1,12 +1,8 @@
 # Installed by `make dev`. Stops a commit that contains a secret, before it exists.
-# gitleaks comes from mise.toml, so its version is set in one place.
+# pre-commit builds this gitleaks version itself, so the hook needs no separate install.
+# CI reads the gitleaks version from `rev` below, so it is set in one place.
 repos:
-  - repo: local
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.28.0
     hooks:
       - id: gitleaks
-        name: gitleaks (staged changes)
-        entry: mise exec -- gitleaks git --pre-commit --staged --redact --no-banner --verbose
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-commit]

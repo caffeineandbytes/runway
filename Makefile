@@ -1,13 +1,12 @@
-# Every target runs tools through mise, so versions come from mise.toml whether or not
-# the shell has mise activated. Each target stops at the first failing command.
+# Tools come from your PATH; README.md says how to install them.
+# Each target stops at the first failing command.
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-print-directory
 
-MISE ?= mise exec --
-UV := $(MISE) uv run --locked
-PNPM := $(MISE) pnpm
+UV := uv run --locked
+PNPM := pnpm
 DB_PORT := 5433
 
 .PHONY: help dev check backend-check frontend-check api-types api-types-check test-db e2e audit db-reset preflight
@@ -16,6 +15,9 @@ help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 preflight:
+	@for tool in docker node pnpm uv; do \
+	  command -v "$$tool" >/dev/null || { echo "$$tool is not installed. See README.md, Getting started." >&2; exit 1; }; \
+	done
 	@docker info >/dev/null 2>&1 || { echo "Docker is not running. Start Docker Desktop or OrbStack, then run make dev again." >&2; exit 1; }
 	@if [ -z "$$(docker compose ps --status running --quiet db 2>/dev/null)" ] \
 	    && (exec 3<>/dev/tcp/127.0.0.1/$(DB_PORT)) 2>/dev/null; then \
@@ -23,8 +25,7 @@ preflight:
 	fi
 
 dev: preflight ## Install everything, start the database, migrate, run backend and frontend
-	mise install
-	cd backend && $(MISE) uv sync --locked
+	cd backend && uv sync --locked
 	cd frontend && $(PNPM) install --frozen-lockfile
 	@if [ ! -f .env ]; then cp .env.example .env && echo "Created .env from .env.example"; fi
 	cd backend && $(UV) pre-commit install
