@@ -1,7 +1,12 @@
-"""Runtime settings, read from the environment or a .env file."""
+"""Runtime settings, read from the environment or the repo-root .env file."""
+
+from pathlib import Path
 
 from pydantic import PostgresDsn, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/src/finance/settings.py -> repo root. Found the same way from any working directory.
+ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
 
 class SettingsError(Exception):
@@ -9,25 +14,26 @@ class SettingsError(Exception):
 
 
 class Settings(BaseSettings):
-    # The repo-root .env when run from backend/, then a local one. The environment wins.
-    model_config = SettingsConfigDict(
-        env_file=("../.env", ".env"),
-        env_file_encoding="utf-8",
-        extra="ignore",
-        frozen=True,
-    )
+    # The environment wins over the .env file.
+    model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore", frozen=True)
 
     database_url: PostgresDsn
 
 
-def load_settings() -> Settings:
-    """Load settings, failing with the names of bad settings and none of their values."""
+def load_settings(env_file: Path | None = ENV_FILE) -> Settings:
+    """Load settings, failing with the names of bad settings and none of their values.
+
+    env_file=None reads the environment only.
+    """
     try:
-        return Settings()  # pyright: ignore[reportCallIssue]  # fields come from the environment
+        # Fields come from the environment and env_file, not from arguments.
+        return Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
     except ValidationError as error:
         problems = sorted(
             {
-                f"{str(detail['loc'][0]).upper()} ({detail['type']})"
+                # A model-level error has no field location; name it generically.
+                f"{str(detail['loc'][0]).upper() if detail['loc'] else 'SETTINGS'} "
+                f"({detail['type']})"
                 for detail in error.errors(include_input=False, include_url=False)
             }
         )

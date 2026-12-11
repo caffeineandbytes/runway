@@ -14,7 +14,7 @@ You need Docker (Docker Desktop or OrbStack on macOS) and these tools, installed
 | pnpm | through Corepack, which comes with Node 24 | `packageManager` in [`frontend/package.json`](frontend/package.json) |
 | uv | 0.11.32 or newer | `required-version` in [`backend/pyproject.toml`](backend/pyproject.toml) |
 | Python | 3.14, installed by uv | [`.python-version`](.python-version) |
-| gitleaks | any recent version, for `make check` | `rev` in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) |
+| gitleaks | 8.19 or newer, for `make check` | `rev` in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) |
 | gh | optional | |
 
 With Homebrew on macOS, after installing Node 24, for example:
