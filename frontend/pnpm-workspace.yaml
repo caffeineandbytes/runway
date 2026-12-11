@@ -1,0 +1,17 @@
+# pnpm settings for the frontend. There is one package; this file holds settings only.
+
+# Don't install a version until it has been public for 3 days (in minutes).
+minimumReleaseAge: 4320
+
+# Dependency install scripts are blocked unless listed here.
+# None need one today. Review a package's script before adding it.
+onlyBuiltDependencies: []
+# Fail the install if a dependency not listed above wants to run a script.
+strictDepBuilds: true
+
+engineStrict: true
+
+peerDependencyRules:
+  allowedVersions:
+    # openapi-typescript declares typescript ^5 but works with 6.
+    openapi-typescript>typescript: "6"

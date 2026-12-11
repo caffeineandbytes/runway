@@ -1,0 +1,9 @@
+# Stricter rules for finance.core: it must not read the clock.
+# Import rules can't see a clock call on an allowed module such as datetime.
+extend = "../../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "finance.core never reads the clock. Pass as_of in."
+"datetime.datetime.utcnow".msg = "finance.core never reads the clock. Pass as_of in."
+"datetime.date.today".msg = "finance.core never reads the clock. Pass as_of in."
+"time.time".msg = "finance.core never reads the clock. Pass as_of in."

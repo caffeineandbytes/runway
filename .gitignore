@@ -1,0 +1,36 @@
+# Secrets and real data never enter the repo.
+.env
+.env.*
+!.env.example
+private/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.import_linter_cache/
+.hypothesis/
+*.egg-info/
+build/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+
+# Test reports
+playwright-report/
+test-results/
+junit*.xml
+
+# Editors, Settings, OS
+.DS_Store
+.idea/
+.vscode/
+mise.toml
+.claude/settings.local.json
+# Personal, project-only Claude Code instructions
+CLAUDE.local.md

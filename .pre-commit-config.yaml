@@ -1,0 +1,8 @@
+# Installed by `make dev`. Stops a commit that contains a secret, before it exists.
+# pre-commit builds this gitleaks version itself, so the hook needs no separate install.
+# CI reads the gitleaks version from `rev` below, so it is set in one place.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.28.0
+    hooks:
+      - id: gitleaks
