@@ -51,7 +51,7 @@ frontend/
   src/api/schema.d.ts                           generated, committed
   src/api/client.ts
   e2e/
-.github/workflows/ci.yml, .github/dependabot.yml, .github/actions/{setup,gitleaks}/
+.github/workflows/{ci,secrets-audit}.yml, .github/dependabot.yml, .github/actions/{setup,gitleaks}/
 .claude/settings.json
 .pre-commit-config.yaml, .gitleaks.toml
 compose.yaml, .env.example, .gitignore, Makefile, .node-version, .python-version
@@ -110,8 +110,10 @@ Each target exits non-zero on the first failure. Targets run tools from `PATH`. 
 | api-types | Regenerated `openapi.json` or `schema.d.ts` differs from the committed files |
 | db | Postgres 18 service: `alembic upgrade head`, `downgrade base`, `upgrade head`, then `pytest -m db` |
 | e2e | The Playwright smoke test fails against the built frontend and a running backend |
-| secrets | gitleaks over the full history (`fetch-depth: 0`) finds a leak |
+| secrets | gitleaks over every commit reachable from the commit under test (`fetch-depth: 0`, no `--all`) finds a leak. Other branches don't affect a PR's result |
 | deps | pip-audit or `pnpm audit --audit-level=high` reports a vulnerability |
+
+`.github/workflows/secrets-audit.yml` runs weekly and on demand: gitleaks over every branch and tag (its default `--all`), so a leak on an unmerged branch is still found. It is not a required check.
 
 `.github/dependabot.yml` covers `pip` (uv), `npm` (pnpm), and `github-actions`, weekly.
 

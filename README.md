@@ -56,7 +56,7 @@ This installs the packages, creates `.env` from `.env.example` if it's missing, 
 Done once by the repository owner, under **Settings**:
 
 - **Advanced Security:** turn on secret scanning, push protection, and Dependabot alerts.
-- **Branches:** protect `main`: require a pull request, and require these status checks: `backend`, `frontend`, `api-types`, `db`, `e2e`, `secrets`, `deps`.
+- **Branches:** protect `main`: require a pull request, and require these status checks: `backend`, `frontend`, `api-types`, `db`, `e2e`, `secrets`, `deps`. The weekly `Secrets audit` workflow, which scans every branch, is not a required check.
 
 ## Planned features
 

@@ -108,8 +108,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/gitleaks
-      - name: Scan the full history
-        run: gitleaks git --config .gitleaks.toml --redact --no-banner --verbose --exit-code 1 .
+      # Every commit reachable from the one under test (for a PR, GitHub's merge commit),
+      # so all of the PR's commits and its base's history. gitleaks's default adds --all,
+      # which would also scan other branches and let one branch's leak fail every PR;
+      # secrets-audit.yml covers those weekly.
+      - name: Scan the history of the commit under test
+        run: >-
+          gitleaks git --config .gitleaks.toml --redact --no-banner --verbose --exit-code 1
+          --log-opts="--full-history --diff-filter=tuxdb HEAD" .
 
   deps:
     runs-on: ubuntu-24.04
