@@ -26,10 +26,11 @@ playwright-report/
 test-results/
 junit*.xml
 
-# Editors and OS
+# Editors, Settings, OS
 .DS_Store
 .idea/
 .vscode/
+mise.toml
 .claude/settings.local.json
 # Personal, project-only Claude Code instructions
 CLAUDE.local.md
