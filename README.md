@@ -13,10 +13,10 @@ xcode-select --install
 ```
 
 ```bash
-brew install mise
+brew install mise gh
 ```
 
-Homebrew installs only mise. Every other tool (Python, Node, pnpm, uv, gitleaks, gh) and its exact version comes from [`mise.toml`](mise.toml). Then, from a fresh clone:
+Don't install Node, pnpm, uv, or gitleaks with Homebrew: `make dev` runs `mise install`, which gets the exact versions in [`mise.toml`](mise.toml). uv installs the Python version in [`.python-version`](.python-version). Then, from a fresh clone:
 
 ```bash
 make dev

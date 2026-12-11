@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Runway backend"
 readme = "../README.md"
 license = "MIT"
-# Guard only: the version comes from mise.toml.
+# Guard only: the version comes from .python-version.
 requires-python = "==3.14.*"
 dependencies = [
   "alembic>=1.16",
@@ -31,10 +31,6 @@ dev = [
 [build-system]
 requires = ["uv_build>=0.8,<0.12"]
 build-backend = "uv_build"
-
-[tool.uv]
-python-preference = "only-system"
-python-downloads = "never"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
