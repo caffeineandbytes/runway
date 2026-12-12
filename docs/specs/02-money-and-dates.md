@@ -212,6 +212,11 @@ ends and Feb 29).
 - [ ] `100` over `[1, 1, 1]` gives `[34, 33, 33]`, so ties go to the lower index.
 - [ ] `2` over `[1, 1, 1]` gives `[1, 1, 0]`.
 - [ ] `-100` over `[1, 1, 1]` gives `[-34, -33, -33]`.
+- [ ] `100` over `[1, 2, 3]` gives `[17, 33, 50]`, and over `[3, 2, 1]` gives
+      `[50, 33, 17]`, so the largest remainder wins, not the lowest index.
+- [ ] One weight gets the whole amount. Zero weights mixed with positive ones get zero.
+      A zero amount gives all zero shares.
+- [ ] Weights near 10¹⁸ split exactly.
 - [ ] Empty, all-zero, and negative weights raise `AllocationError`. A `bool` weight
       raises `TypeError`.
 
@@ -227,6 +232,9 @@ ends and Feb 29).
 - [ ] `money + 1` and `money < 1` raise `TypeError`.
 - [ ] Built-in `sum([money])` raises `TypeError`.
 - [ ] `total([], USD)` equals `Money.zero(USD)`.
+- [ ] `total` adds amounts, including negatives, and reads a one-shot generator.
+- [ ] `total([Money(100, XTS)], USD)` raises `CurrencyMismatchError`: items are
+      checked against the `currency` argument, not against each other.
 - [ ] `repr` and `str` don't contain the amount's digits. Test with an amount whose
       digits can't appear in `"USD"`.
 
@@ -234,6 +242,7 @@ ends and Feb 29).
 
 - [ ] `a + b - b == a`, `-(-a) == a`, and `a + (-a) == zero`.
 - [ ] Ordering matches the ordering of `.amount`.
+- [ ] `total(items, c)` equals `Money(sum of the items' amounts, c)`.
 
 ### Dates (`test_dates.py`)
 
