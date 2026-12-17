@@ -1,4 +1,4 @@
-"""Spec 02 acceptance tests: finance.core.dates."""
+"""finance.core.dates."""
 
 import calendar
 from collections.abc import Callable

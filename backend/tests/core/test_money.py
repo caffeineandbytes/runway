@@ -12,10 +12,6 @@ from finance.core.money import Currency, CurrencyMismatchError, Money, total
 
 from .strategies import currencies, moneys
 
-# Excuses only the pytest.fail() stub. Once a test is written, any real failure
-# (including NotImplementedError) shows red. Delete the marker when the test passes.
-UNWRITTEN = pytest.mark.xfail(reason="test not written yet", raises=pytest.fail.Exception)
-
 USD = Currency.USD
 XTS = Currency.XTS
 
