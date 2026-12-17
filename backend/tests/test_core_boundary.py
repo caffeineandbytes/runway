@@ -18,6 +18,7 @@ IMPORT_FORMS = {
     "relative_parent": "from ..db import engine\n\nENGINE = engine\n",
     "inside_function": "def connect() -> object:\n    import psycopg\n\n    return psycopg\n",
     "stdlib_io": "import os\n\nENV = os.environ\n",
+    "pydantic": "from pydantic import BaseModel\n\nMODEL = BaseModel\n",
 }
 
 CLOCK_CALLS = {
