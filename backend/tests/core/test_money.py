@@ -1,4 +1,4 @@
-"""Spec 02 acceptance tests: Money example and property tests."""
+"""finance.core.money."""
 
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError

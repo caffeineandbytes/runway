@@ -1,7 +1,4 @@
-"""Money as integer minor units plus a currency.
-
-See docs/specs/02-money-and-dates.md and ADR 0009.
-"""
+"""Money as integer minor units plus a currency."""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass

@@ -1,4 +1,4 @@
-"""Spec 02 acceptance tests: Money.allocate."""
+"""finance.core.money: Money.allocate."""
 
 from fractions import Fraction
 
