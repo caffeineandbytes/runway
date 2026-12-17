@@ -19,7 +19,7 @@ dependencies = [
 [dependency-groups]
 dev = [
   "httpx2>=2.18",
-  "hypothesis>=6.130",
+  "hypothesis>=6.173.3",
   "import-linter>=2.3",
   "pip-audit>=2.9",
   "pre-commit>=4.2",
