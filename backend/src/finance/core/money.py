@@ -50,9 +50,11 @@ class Money:
         return cls(0, currency)
 
     # Arithmetic. Mixed currencies raise CurrencyMismatchError; a non-Money operand
+    # returns NotImplemented, so Python raises TypeError.
+
     def _check_same_currency(self, other: Money) -> None:
         if self.currency != other.currency:
-            raise CurrencyMismatchError
+            raise CurrencyMismatchError(f"{self.currency} vs {other.currency}")
 
     def __add__(self, other: object) -> Money:
         if not isinstance(other, Money):
@@ -71,7 +73,6 @@ class Money:
 
     # Ordering. Same rules as arithmetic. __eq__ and __hash__ come from the dataclass:
     # different currencies compare unequal rather than raising.
-    #
 
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, Money):
