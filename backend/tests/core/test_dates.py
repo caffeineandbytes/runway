@@ -182,6 +182,14 @@ def test_end_before_start_raises() -> None:
         DateRange(date(2026, 1, 2), date(2026, 1, 1))
 
 
+def test_inclusive_last_before_first_raises() -> None:
+    """inclusive(first, last) with last one day before first raises, not an empty range."""
+    # One day back is the only gap where last + 1 day == first, so __post_init__ alone
+    # would accept it as an empty range.
+    with pytest.raises(ValueError):  # noqa: PT011
+        DateRange.inclusive(date(2026, 1, 2), date(2026, 1, 1))
+
+
 # Rejecting datetime
 
 NOON = datetime(2026, 1, 31, 12, 0)  # noqa: DTZ001 -- naive is fine; only the type matters

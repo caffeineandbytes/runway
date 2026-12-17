@@ -123,7 +123,9 @@ financial dates are calendar dates.
   `[start, end)` contains `start` but not `end`.
 - `start == end` is a valid empty range. `end < start` raises `ValueError`.
 - `DateRange.inclusive(first, last)` builds the range `[first, last + 1 day)`. Use it
-  when a person names both ends, as in "Jan 1 to Jan 31".
+  when a person names both ends, as in "Jan 1 to Jan 31". `last < first` raises
+  `ValueError`, including when `last` is one day before `first`, which would otherwise
+  give an empty range.
 - `day in range` is true when `start <= day < end`. A `datetime` or other non-date
   returns false instead of raising.
 - Iterating yields each day from `start` up to but not including `end`.
@@ -259,6 +261,8 @@ ends and Feb 29).
 - [ ] `DateRange.inclusive(first, last)` contains `last` and not `last + 1 day`.
 - [ ] An empty range has length 0 and yields nothing.
 - [ ] `end < start` raises `ValueError`.
+- [ ] `DateRange.inclusive(first, last)` with `last` one day before `first` raises
+      `ValueError`.
 - [ ] Every function and constructor raises `TypeError` for a `datetime`.
 
 ## Done when
