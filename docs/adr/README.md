@@ -13,3 +13,4 @@ Each file records one decision that is hard to reverse: the context, the decisio
 | [0007](0007-receipt-reading-checked-by-arithmetic.md) | Check receipt reading with arithmetic | Accepted |
 | [0008](0008-plans-as-changes-to-a-baseline.md) | Store plans as changes to a baseline | Accepted |
 | [0009](0009-one-currency.md) | Support one currency, and store it everywhere | Accepted |
+| [0010](0010-strict-money-and-date-types.md) | Make money and dates strict types in core | Accepted |
