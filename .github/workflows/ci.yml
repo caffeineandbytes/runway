@@ -14,8 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Valid but unused outside the db job: building the app needs no database.
-  DATABASE_URL: postgresql+psycopg://runway:runway@localhost:5433/runway
+  # Valid but unused outside the db job: building the app needs no database. It names
+  # runway_app so settings pass the role guard.
+  DATABASE_URL: postgresql+psycopg://runway_app:runway_app@localhost:5433/runway
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 
 jobs:
@@ -50,6 +51,9 @@ jobs:
 
   db:
     runs-on: ubuntu-24.04
+    env:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://runway_owner:runway_owner@localhost:5433/runway
+      DATABASE_ADMIN_URL: postgresql+psycopg://runway:runway@localhost:5433/runway
     services:
       postgres:
         image: postgres:18
@@ -69,6 +73,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - run: make db-roles
+      # As runway_owner, through MIGRATION_DATABASE_URL.
       - name: Migrate up, down, and up again
         working-directory: backend
         run: |
