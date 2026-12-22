@@ -1,4 +1,4 @@
-"""Acceptance test 8: settings errors name the variable, never its value."""
+"""Settings errors name the variable, never its value. Each URL must use its own role."""
 
 from pathlib import Path
 
@@ -7,11 +7,14 @@ import pytest
 from finance.settings import ENV_FILE, SettingsError, load_settings
 
 SECRET_LOOKING_VALUE = "not a url s3cr3t-Pa55w0rd"
+APP_URL = "postgresql+psycopg://runway_app:p@localhost:5433/db"
+OWNER_URL = "postgresql+psycopg://runway_owner:p@localhost:5433/db"
 
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+    for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "DATABASE_ADMIN_URL"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_invalid_database_url_names_the_setting_but_not_its_value(
@@ -41,21 +44,66 @@ def test_missing_database_url_names_the_setting() -> None:
 
 
 def test_valid_database_url_loads(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5433/db")
+    monkeypatch.setenv("DATABASE_URL", APP_URL)
     assert load_settings(env_file=None).database_url.scheme == "postgresql+psycopg"
 
 
 def test_env_file_is_read(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("DATABASE_URL=postgresql+psycopg://u:p@localhost:5433/from_file\n")
+    env_file.write_text("DATABASE_URL=postgresql+psycopg://runway_app:p@localhost:5433/from_file\n")
     assert load_settings(env_file).database_url.path == "/from_file"
 
 
 def test_environment_wins_over_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("DATABASE_URL=postgresql+psycopg://u:p@localhost:5433/from_file\n")
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5433/from_env")
+    env_file.write_text("DATABASE_URL=postgresql+psycopg://runway_app:p@localhost:5433/from_file\n")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://runway_app:p@localhost:5433/from_env")
     assert load_settings(env_file).database_url.path == "/from_env"
+
+
+def test_database_url_for_another_role_is_rejected_without_its_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An old .env that still points the app at the superuser.
+    url = "postgresql+psycopg://runway:Old5uperPa55@localhost:5433/runway"
+    monkeypatch.setenv("DATABASE_URL", url)
+    with pytest.raises(SettingsError, match="DATABASE_URL") as caught:
+        load_settings(env_file=None)
+    for text in (str(caught.value), repr(caught.value)):
+        assert url not in text
+        assert "Old5uperPa55" not in text
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
+def test_migration_database_url_for_another_role_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = "postgresql+psycopg://runway_app:Mig5ecret@localhost:5433/db"
+    monkeypatch.setenv("DATABASE_URL", APP_URL)
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", url)
+    with pytest.raises(SettingsError, match="MIGRATION_DATABASE_URL") as caught:
+        load_settings(env_file=None)
+    for text in (str(caught.value), repr(caught.value)):
+        assert url not in text
+        assert "Mig5ecret" not in text
+
+
+def test_settings_load_with_only_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", APP_URL)
+    settings = load_settings(env_file=None)
+    assert settings.migration_database_url is None
+    assert settings.database_admin_url is None
+
+
+def test_all_three_urls_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", APP_URL)
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", OWNER_URL)
+    # The superuser's name depends on the server, so the admin URL has no role guard.
+    monkeypatch.setenv("DATABASE_ADMIN_URL", "postgresql+psycopg://postgres:p@localhost:5433/db")
+    settings = load_settings(env_file=None)
+    assert settings.migration_database_url is not None
+    assert settings.database_admin_url is not None
 
 
 def test_default_env_file_is_the_repo_root_one(repo_root: Path) -> None:
