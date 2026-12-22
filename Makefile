@@ -10,7 +10,7 @@ PNPM := pnpm
 DB_PORT := 5433
 TEST_DATABASE := $(UV) python scripts/with_test_database.py
 
-.PHONY: help dev check backend-check frontend-check api-types api-types-check test-db e2e audit db-roles db-reset preflight
+.PHONY: help dev check backend-check frontend-check api-types api-types-check test-db e2e audit db-roles db-reset verify-audit preflight
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -83,6 +83,9 @@ audit: ## Known vulnerabilities in Python and Node dependencies
 
 db-roles: ## Create the database roles and the database, and grant access (safe to rerun)
 	cd backend && $(UV) python scripts/db_roles.py
+
+verify-audit: ## Check the audit log's hash chain for altered, missing, or added events
+	cd backend && $(UV) verify-audit
 
 db-reset: ## Delete the local database and migrate from scratch
 	@read -r -p "Delete the local database and all its data? Type yes to continue: " answer; \

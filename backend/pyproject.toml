@@ -16,6 +16,9 @@ dependencies = [
   "uvicorn[standard]>=0.56.0",
 ]
 
+[project.scripts]
+verify-audit = "finance.cli.verify_audit:main"
+
 [dependency-groups]
 dev = [
   "httpx2>=2.18",
@@ -96,6 +99,7 @@ forbidden_modules = [
   "finance.db",
   "finance.services",
   "finance.api",
+  "finance.cli",
   "finance.worker",
   "sqlalchemy",
   "alembic",
@@ -116,10 +120,10 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Layers: api and worker, then services, then db, then core"
+name = "Layers: api, cli, and worker, then services, then db, then core"
 type = "layers"
 layers = [
-  "finance.api | finance.worker",
+  "finance.api | finance.cli | finance.worker",
   "finance.services",
   "finance.db",
   "finance.core",

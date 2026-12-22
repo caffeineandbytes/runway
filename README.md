@@ -52,6 +52,7 @@ This installs the packages, creates `.env` from `.env.example` if it's missing, 
 | `make api-types` | Regenerate `frontend/openapi.json` and the TypeScript client types after an API change |
 | `make audit` | pip-audit and `pnpm audit` |
 | `make db-roles` | Create the `runway_owner` and `runway_app` roles and the database, and grant access. Safe to rerun |
+| `make verify-audit` | Check the audit log for altered, missing, or added events. Fails if it finds any or can't check. To tell which, run `uv run verify-audit` in `backend/`: it exits 1 for problems, 2 if it can't check |
 | `make db-reset` | Delete the local database and migrate from scratch (asks first) |
 
 ## GitHub settings
