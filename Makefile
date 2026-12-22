@@ -8,8 +8,9 @@ MAKEFLAGS += --no-print-directory
 UV := uv run --locked
 PNPM := pnpm
 DB_PORT := 5433
+TEST_DATABASE := $(UV) python scripts/with_test_database.py
 
-.PHONY: help dev check backend-check frontend-check api-types api-types-check test-db e2e audit db-reset preflight
+.PHONY: help dev check backend-check frontend-check api-types api-types-check test-db e2e audit db-roles db-reset verify-audit preflight
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -30,6 +31,7 @@ dev: preflight ## Install everything, start the database, migrate, run backend a
 	@if [ ! -f .env ]; then cp .env.example .env && echo "Created .env from .env.example"; fi
 	cd backend && $(UV) pre-commit install
 	docker compose up -d --wait
+	$(MAKE) db-roles
 	cd backend && $(UV) alembic upgrade head
 	@echo "Backend on http://localhost:8000, frontend on http://localhost:5173. Ctrl-C stops both."
 	@trap 'kill 0' INT TERM; \
@@ -66,8 +68,11 @@ api-types-check:
 	fi; \
 	echo "API types are up to date."
 
-test-db: ## Database tests against the compose database
-	cd backend && $(UV) pytest -m db
+# Same server, roles, and passwords as development; the database is runway_test.
+test-db: ## Database tests against runway_test, set up and migrated first
+	cd backend && $(TEST_DATABASE) python scripts/db_roles.py
+	cd backend && $(TEST_DATABASE) alembic upgrade head
+	cd backend && $(TEST_DATABASE) pytest -m db
 
 e2e: ## Playwright against a running backend and frontend (make dev)
 	cd frontend && $(PNPM) e2e
@@ -76,9 +81,16 @@ audit: ## Known vulnerabilities in Python and Node dependencies
 	cd backend && $(UV) pip-audit --skip-editable
 	cd frontend && $(PNPM) audit --audit-level=high
 
+db-roles: ## Create the database roles and the database, and grant access (safe to rerun)
+	cd backend && $(UV) python scripts/db_roles.py
+
+verify-audit: ## Check the audit log's hash chain for altered, missing, or added events
+	cd backend && $(UV) verify-audit
+
 db-reset: ## Delete the local database and migrate from scratch
 	@read -r -p "Delete the local database and all its data? Type yes to continue: " answer; \
 	  [ "$$answer" = yes ] || { echo "Cancelled."; exit 1; }
 	docker compose down --volumes
 	docker compose up -d --wait
+	$(MAKE) db-roles
 	cd backend && $(UV) alembic upgrade head

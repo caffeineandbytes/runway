@@ -1,4 +1,4 @@
-"""Declarative base for all tables. The first tables arrive in chunk 3."""
+"""Declarative base for all tables."""
 
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase

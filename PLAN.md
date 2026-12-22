@@ -54,12 +54,12 @@ Size: **S** about one session, **M** two or three, **L** split it if the spec ru
 
 Deny rules don't stop [a script that opens the file itself](https://code.claude.com/docs/en/permissions#read-and-edit), so the [sandbox](https://code.claude.com/docs/en/sandboxing.md) should be on too. Real statements and receipts stay outside the repo folder.
 
-**[ ] 2. Money and dates (S)**
+**[X] 2. Money and dates (S)**
 
 - Build: an immutable `Money` type (add, subtract, negate, compare, allocate) and date helpers on `datetime.date`.
 - Done when: Hypothesis property tests show `allocate` always sums exactly to the input, including negatives and zero weights; mixing currencies raises an error.
 
-**[ ] 3. Audit log and database roles (M)**
+**[X] 3. Audit log and database roles (M)**
 
 - Build: `audit_events` with time, actor (user, import, model, system), action, record, before, after, reason, correlation ID, and a hash chained to the previous event. Two roles: the migration role owns the schema; the app role can only insert and read audit events, ledger entries, and bank lines, and can't delete financial rows. A `verify-audit` command.
 - Done when: the app role's attempts to update or delete an audit event fail; a forced error rolls back the change and its event together; altering a row as the owner makes `verify-audit` name that row.
