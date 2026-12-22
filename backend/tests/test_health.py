@@ -6,7 +6,9 @@ from finance.settings import Settings
 
 
 def test_health_returns_ok() -> None:
-    settings = Settings(database_url=PostgresDsn("postgresql+psycopg://u:p@localhost:5433/db"))
+    settings = Settings(
+        database_url=PostgresDsn("postgresql+psycopg://runway_app:p@localhost:5433/db")
+    )
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/health")
     assert response.status_code == 200
