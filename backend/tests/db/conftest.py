@@ -9,8 +9,9 @@ from collections.abc import Iterator
 import pytest
 from pydantic import PostgresDsn
 from sqlalchemy import Engine, make_url, text
+from sqlalchemy.orm import Session, sessionmaker
 
-from finance.db import make_engine
+from finance.db import make_engine, make_session_factory
 from finance.settings import Settings, load_settings
 
 TEST_DATABASE_SUFFIX = "_test"
@@ -97,3 +98,19 @@ def test_support(owner_engine: Engine) -> None:
         connection.execute(
             text("GRANT SELECT, INSERT, UPDATE ON test_support.widgets TO runway_app")
         )
+
+
+@pytest.fixture(scope="session")
+def app_sessions(app_engine: Engine) -> sessionmaker[Session]:
+    """Sessions as the app role, the way services get them."""
+    return make_session_factory(app_engine)
+
+
+@pytest.fixture
+def clean_audit_log(owner_engine: Engine, test_support: None) -> None:
+    """Empties audit_events and widgets before a test. Only the owner can: the app role
+    can't delete audit events, by design."""
+    with owner_engine.begin() as connection:
+        # A test that failed with a transaction still open would otherwise hang the run.
+        connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+        connection.execute(text("TRUNCATE audit_events, test_support.widgets"))

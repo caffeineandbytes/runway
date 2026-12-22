@@ -283,7 +283,15 @@ stay exposed to both.
 
 - `actor_type` is one of `user`, `import`, `model`, `system`.
 - `action` is one of `create`, `update`, `void`.
-- When `action` is `void`, `reason` is not null and not blank (`btrim(reason) <> ''`).
+- When `action` is `void`, `reason` is not null and not blank.
+  - **Blank** means empty, or made up only of these 29 whitespace characters:
+    U+0009–U+000D, U+001C–U+0020, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028,
+    U+2029, U+202F, U+205F, U+3000. Tabs and newlines are included.
+  - These are exactly the characters Python's `str.strip()` removes, so the writer
+    checks `not reason.strip()`.
+  - The database checks `btrim(reason, <those 29 characters>) <> ''`. The list is spelled
+    out as `\uXXXX` escapes in an `E'...'` string, because `btrim` alone removes only
+    spaces and what `\s` matches depends on the locale. The two checks agree exactly.
 - `hash_version = 1`. A new version replaces this check in the migration that adds it.
 - `octet_length(prev_hash) = 32` and `octet_length(hash) = 32`.
 - `prev_hash` is unique. Two events can't follow the same event, so a fork in the chain
@@ -325,6 +333,9 @@ stay exposed to both.
 - **NUL characters:** PostgreSQL `text` and `jsonb` can't store `\x00`. Serialization
   raises `ValueError` for any string containing it, in a payload key or value or in a
   text field, so the error comes from the writer rather than the database.
+- **Lone surrogates:** a lone surrogate (U+D800 to U+DFFF, malformed Unicode) can't be
+  encoded as UTF-8, so it can't be hashed or stored. Serialization raises `ValueError`
+  for any string containing one, in the same places as NUL.
 - **Why `jsonb` still verifies:** PostgreSQL reorders keys and drops duplicate keys in
   `jsonb`. Sorting keys before hashing makes order not matter, and a `dict` can't have
   duplicates. Large ints round-trip exactly through `jsonb`.
@@ -360,8 +371,8 @@ stay exposed to both.
   the change and its event together, and a rollback removes both.
 - `action` is an `AuditAction`.
 - It raises `ValueError` when both `before` and `after` are `None`, and when `action` is
-  `void` and `reason` is `None` or blank. The database checks both too; the writer
-  checks first so the error is clear.
+  `void` and `reason` is `None` or blank (defined under Constraints). The database
+  checks both too; the writer checks first so the error is clear.
 - `before` and `after` are `dict[str, JsonValue] | None`. Each audited table gets an
   explicit snapshot function that lists the fields to include. Nothing is copied
   automatically from the model, so a new column (a token, say) never lands in the audit
@@ -389,12 +400,14 @@ stay exposed to both.
   - **Hash mismatch:** the recomputed hash differs from the stored `hash`.
   - **Broken link:** `prev_hash` differs from the previous row's stored `hash` (or from
     32 zero bytes for the first row).
-  - **Unreadable:** the row can't be recomputed at all, for example a `float` or NUL
+  - **Unreadable:** the row can't be recomputed at all, for example a `float`
     edited into `before` by hand, or an unknown `hash_version`. It's reported as a
     problem and checking carries on. The row's stored `hash` is still used to check the
     next row's link.
-- It reports every bad row: one line each with the `id` and the problem. Then a summary
-  line with the number of events checked and the number of problems.
+- It prints one line per bad row, with the `id` and every problem found on that row. Then
+  a summary line with the number of events checked and the number of bad rows, in that
+  order and with no other numbers. A row with two problems is one line and counts as one
+  bad row.
 - Gaps in `id` are not problems.
 - It prints IDs, problem kinds, and counts only. Never `before`, `after`, `reason`,
   actors, hashes, or the text of the error that made a row unreadable.
@@ -427,7 +440,10 @@ stay exposed to both.
   around ±10¹⁸:** they round-trip through `jsonb` and verify.
 - **A `float`, `Decimal`, `date`, or `Money` inside `before` / `after`:** raises
   `TypeError`. The caller converts first.
-- **A NUL character in any string:** raises `ValueError` before reaching the database.
+- **A NUL character or a lone surrogate in any string:** raises `ValueError` before
+  reaching the database.
+- **A `void` reason of only whitespace, such as tabs and newlines:** counts as blank. The
+  writer raises `ValueError`, and the database rejects it too.
 - **A naive `occurred_at`:** raises `ValueError`.
 - **An aware `occurred_at` in another time zone:** converted to UTC. It hashes the same
   as the same instant written in UTC.
@@ -438,6 +454,8 @@ stay exposed to both.
 - **A constraint fails during a write:** `AuditWriteError` names the constraint. No
   payload, reason, or actor appears in the message or the traceback.
 - **Owner edits one row:** that row is reported as a hash mismatch.
+- **Owner edits a row's `prev_hash`:** that row is both a hash mismatch and a broken link.
+  It gets one line naming both, and counts as one bad row.
 - **Owner deletes a row in the middle:** the next row is reported as a broken link.
 - **Owner inserts a row in the middle:** the inserted row (and the one after it) are
   reported.
@@ -448,7 +466,7 @@ stay exposed to both.
   unreadable, and the rest of the chain is still checked.
 - **Owner rebuilds the whole chain:** not detected, see Known limits.
 - **Owner deletes the newest events:** not detected, see Known limits.
-- **An empty table:** `verify-audit` reports 0 events and exits 0.
+- **An empty table:** `verify-audit` reports 0 events and 0 bad rows, and exits 0.
 - **`verify-audit` can't connect:** exits 2 with a message that names the setting, never
   its value.
 
@@ -467,7 +485,7 @@ stay exposed to both.
 - [ ] A `float` anywhere in a payload raises `TypeError`. So do `Decimal`, `date`, and
       any dict key that isn't a `str` (test `bool`, `int`, and `None` keys).
 - [ ] A NUL character in a payload key, a payload value, `actor_id`, `record_id`, or
-      `reason` raises `ValueError`.
+      `reason` raises `ValueError`. So does a lone surrogate in a payload value.
 - [ ] A naive `occurred_at` raises `ValueError`.
 - [ ] An `occurred_at` at `+05:00` hashes the same as the same instant in UTC.
 - [ ] A fixed event has a fixed, known hash (a regression check on the canonical form).
@@ -492,14 +510,16 @@ stay exposed to both.
       database.
 - [ ] Inserting an event with an action outside `create`, `update`, `void` fails at the
       database.
-- [ ] Inserting a `void` event with a null or blank `reason` fails at the database.
+- [ ] Inserting a `void` event with a null or blank `reason` fails at the database. Test
+      an empty string, a tab on its own, and one string of all 29 whitespace characters.
 - [ ] Inserting an event with both `before` and `after` null fails at the database.
 - [ ] Inserting an event with a `hash` or `prev_hash` that isn't 32 bytes fails at the
       database.
 - [ ] Inserting an event with a `hash_version` other than 1 fails at the database.
 - [ ] Inserting a second event with the same `prev_hash` fails at the database.
 - [ ] Inserting a second event with the same `hash` fails at the database.
-- [ ] A `void` action without a reason, or with a blank one, raises `ValueError`.
+- [ ] A `void` action without a reason, or with a blank one, raises `ValueError`. Test the
+      same blank values as the database test.
 - [ ] Both `before` and `after` as `None` raises `ValueError`.
 - [ ] A constraint failure raises `AuditWriteError` naming the constraint. Its message
       and its full formatted traceback contain none of the payload, reason, or actor
@@ -516,7 +536,10 @@ stay exposed to both.
 - [ ] A row edited to hold a `float` is reported as unreadable, and a hash mismatch
       later in the chain is still reported.
 - [ ] A rolled-back write leaves an `id` gap, and the chain still passes.
-- [ ] With two altered rows, both are reported.
+- [ ] With two altered rows, both are reported, one line each, and the summary line gives
+      the number of events checked and 2 bad rows.
+- [ ] A row whose `prev_hash` is altered gets one line with its `id` and both problems
+      (hash mismatch and broken link), and the summary line counts 1 bad row.
 - [ ] Output never contains payload values, actor IDs, or reasons (test with distinctive
       strings and digits).
 - [ ] With the session time zone set to `America/New_York`, a clean chain still exits 0.

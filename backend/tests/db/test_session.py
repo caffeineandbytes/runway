@@ -2,6 +2,7 @@
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
 from finance.db import make_session_factory
 
@@ -27,3 +28,16 @@ def test_app_role_can_insert_and_update_widgets(app_engine: Engine) -> None:
         ).scalar_one()
         assert name == "b"
         connection.rollback()
+
+
+def test_engine_sets_the_session_time_zone_to_utc(app_engine: Engine) -> None:
+    with app_engine.connect() as connection:
+        assert connection.execute(text("SHOW TimeZone")).scalar_one() == "UTC"
+
+
+def test_engine_errors_hide_bound_parameters(app_engine: Engine) -> None:
+    # Division by zero, so PostgreSQL's own message doesn't quote the value either.
+    marker = "Pangolin-param-5772"
+    with app_engine.connect() as connection, pytest.raises(DBAPIError) as caught:
+        connection.execute(text("SELECT CAST(:value AS text), 1 / 0"), {"value": marker})
+    assert "Pangolin" not in str(caught.value)

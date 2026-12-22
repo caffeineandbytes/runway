@@ -34,6 +34,8 @@ TABLE_PRIVILEGES = (
 EXPECTED_APP_GRANTS: dict[str, frozenset[str]] = {
     # The app never reads Alembic's bookkeeping.
     "alembic_version": frozenset(),
+    # Insert-only: an event is never changed or removed.
+    "audit_events": frozenset({"SELECT", "INSERT"}),
 }
 
 
@@ -45,11 +47,6 @@ def assert_denied(engine: Engine, statement: str) -> None:
     assert isinstance(error, errors.InsufficientPrivilege), type(error).__name__
 
 
-@pytest.mark.xfail(
-    raises=AssertionError,
-    strict=True,
-    reason="audit_events is created by migration 0002, which isn't written yet",
-)
 @pytest.mark.parametrize(
     "statement",
     ["UPDATE audit_events SET reason = 'x'", "DELETE FROM audit_events", "TRUNCATE audit_events"],
