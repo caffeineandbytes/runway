@@ -36,6 +36,15 @@ Available once chunk 1 of PLAN.md is done.
 - Review every generated migration before running it. Never edit one that has been
   merged. Add a new one.
 
+## Checks
+
+- Run `make check` before saying a task is done, and fix any failures.
+- Don't disable, skip or loosen tests, lint rules, type checks, CI config
+  or the `check` target without my approval.
+- If a check fails for a reason outside your task, tell me.
+- Exception: when writing tests before implementation, the new tests
+  should fail. Everything else should pass.
+
 ## Where things are
 
 - `PLAN.md`: build order and workflow
