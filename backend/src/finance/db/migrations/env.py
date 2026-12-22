@@ -1,4 +1,4 @@
-"""Alembic environment. Online migrations only, using DATABASE_URL from settings."""
+"""Alembic environment. Online migrations only, as runway_owner via MIGRATION_DATABASE_URL."""
 
 from logging.config import fileConfig
 
@@ -13,7 +13,11 @@ if config.config_file_name is not None:
 
 
 def run_migrations_online() -> None:
-    engine = make_engine(str(load_settings().database_url))
+    url = load_settings().migration_database_url
+    if url is None:
+        # Migrations run as the schema owner, never as the app role.
+        raise SystemExit("MIGRATION_DATABASE_URL is not set. Copy it from .env.example.")
+    engine = make_engine(str(url))
     try:
         with engine.connect() as connection:
             context.configure(connection=connection, target_metadata=Base.metadata)
