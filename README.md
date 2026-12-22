@@ -37,7 +37,9 @@ Then, from a fresh clone:
 make dev
 ```
 
-This installs the packages, creates `.env` from `.env.example` if it's missing, installs the gitleaks pre-commit hook (pre-commit builds the pinned gitleaks itself), starts PostgreSQL on port 5433, migrates it, and runs the backend (http://localhost:8000) and frontend (http://localhost:5173). Ctrl-C stops both. Running it again is safe.
+This installs the packages, creates `.env` from `.env.example` if it's missing, installs the gitleaks pre-commit hook (pre-commit builds the pinned gitleaks itself), starts PostgreSQL on port 5433, creates the database roles, migrates it, and runs the backend (http://localhost:8000) and frontend (http://localhost:5173). Ctrl-C stops both. Running it again is safe.
+
+**Database created before the roles existed:** the app now connects as `runway_app` and migrations run as `runway_owner`. If your local database was set up earlier, copy the three database URLs from `.env.example` into `.env` (the app refuses to start with the old `DATABASE_URL`), then run `make db-reset` once. The old database has no real data, so nothing is lost.
 
 ## Make targets
 
@@ -45,10 +47,12 @@ This installs the packages, creates `.env` from `.env.example` if it's missing, 
 |---|---|
 | `make dev` | Set up everything and run backend and frontend |
 | `make check` | Ruff, basedpyright, import-linter, pytest, API types drift check, ESLint, `tsc`, Vitest. No Docker needed |
-| `make test-db` | Database tests against the local PostgreSQL |
+| `make test-db` | Database tests against `runway_test`, a separate database on the local PostgreSQL |
 | `make e2e` | Playwright against a running backend and frontend |
 | `make api-types` | Regenerate `frontend/openapi.json` and the TypeScript client types after an API change |
 | `make audit` | pip-audit and `pnpm audit` |
+| `make db-roles` | Create the `runway_owner` and `runway_app` roles and the database, and grant access. Safe to rerun |
+| `make verify-audit` | Check the audit log for altered, missing, or added events. Fails if it finds any or can't check. To tell which, run `uv run verify-audit` in `backend/`: it exits 1 for problems, 2 if it can't check |
 | `make db-reset` | Delete the local database and migrate from scratch (asks first) |
 
 ## GitHub settings

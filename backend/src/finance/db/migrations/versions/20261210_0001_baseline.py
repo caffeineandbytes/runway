@@ -1,4 +1,4 @@
-"""Empty baseline. The first tables arrive in chunk 3.
+"""Empty baseline.
 
 Revision ID: 0001
 Revises:
