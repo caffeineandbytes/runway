@@ -1,9 +1,16 @@
 import type { ApiClient } from "./api/client";
 
-export const UNREACHABLE = "Can't reach the server. Try again.";
+/** Why a session request got no useful answer. */
+export type Problem = "refused" | "unreachable";
 
 /** What the server said about a session request. Any other answer counts as unreachable. */
-export type Answer = "ok" | "unauthorized" | "unreachable";
+export type Answer = "ok" | "unauthorized" | Problem;
+
+export const PROBLEM_MESSAGES: Record<Problem, string> = {
+  // The server refuses writes from any address but the app's own.
+  refused: "The server refused the request. Check that you opened Runway at its usual address.",
+  unreachable: "Can't reach the server. Try again.",
+};
 
 export function getSession(api: ApiClient) {
   return answerTo(api.GET("/api/session"));
@@ -23,6 +30,7 @@ async function answerTo(request: Promise<{ response: Response }>): Promise<Answe
     const { response } = await request;
     if (response.status === 204) return "ok";
     if (response.status === 401) return "unauthorized";
+    if (response.status === 403) return "refused";
     return "unreachable";
   } catch {
     // The request never got an answer.
