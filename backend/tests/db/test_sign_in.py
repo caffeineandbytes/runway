@@ -6,7 +6,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -421,6 +421,26 @@ def test_each_change_writes_its_audit_event_and_the_chain_verifies(
         assert before == (None if action == "create" else keys), (record_type, action)
         assert after == (None if action == "delete" else keys), (record_type, action)
     assert chain_problems(app_sessions) == set()
+
+
+def test_snapshots_match_across_events_when_now_is_not_in_utc(
+    app_sessions: sessionmaker[Session], app_engine: Engine
+) -> None:
+    now = START.astimezone(timezone(timedelta(hours=-8)))
+    with app_sessions.begin() as session:
+        set_password(session, OLD_PASSWORD, now=now, correlation_id=uuid4())
+    save_sign_in(app_sessions, OLD_PASSWORD, now=now)
+    # Updates the user and deletes the session, reading both back from the database.
+    with app_sessions.begin() as session:
+        set_password(session, NEW_PASSWORD, now=now, correlation_id=uuid4())
+
+    with app_engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT record_type, action, before, after FROM audit_events")
+        ).all()
+    events = {(row.record_type, row.action): row for row in rows}
+    assert events["users", "update"].before == events["users", "create"].after
+    assert events["sessions", "delete"].before == events["sessions", "create"].after
 
 
 def test_no_password_token_or_hash_reaches_an_event_or_a_log(

@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { ApiClient } from "./api/client";
-import { signOut, UNREACHABLE } from "./session";
+import { PROBLEM_MESSAGES, signOut } from "./session";
 
 interface Props {
   api: ApiClient;
@@ -16,8 +16,8 @@ export function HomeScreen({ api, onSignedOut }: Props) {
     setBusy(true);
     setError(null);
     const answer = await signOut(api);
-    if (answer === "unreachable") {
-      setError(UNREACHABLE);
+    if (answer === "refused" || answer === "unreachable") {
+      setError(PROBLEM_MESSAGES[answer]);
       setBusy(false);
       return;
     }

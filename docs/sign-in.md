@@ -71,7 +71,7 @@ sequenceDiagram
 - **Signing out** deletes the row, so a copy of the cookie stops working too.
 - **Every route needs a session** unless it is on the public router in `api/app.py`: only `getHealth` and `signIn`. The built UI's files are public too. A test lists every route and checks this.
 - **Cross-site requests:** the cookie is `SameSite=Strict`, and every write must come from exactly `APP_ORIGIN`. No token is needed.
-- **One middleware** checks the origin, turns unexpected errors into a 500 without logging their message, and adds the content security policy to every response.
+- **One middleware** checks the origin, turns unexpected errors into a 500 without logging their message, and adds the security headers to every response: the content security policy, `nosniff`, and a `same-origin` referrer policy. Not `no-referrer`, which can make browsers send `Origin: null` on the app's own writes.
 - **Signing in while the password is being reset:** both lock the `users` row first and hold it until they commit. If the reset is first, sign-in then reads the new hash and the old password fails. If sign-in is first, the reset then deletes the session it made.
 - **Lock order:** `users`, then `sessions`, then the audit log. Finish all deletes before the first `record_event`.
 - **Not audited:** a session's last-used time, and deleting expired sessions. A failed sign-in changes nothing, so it isn't audited either.
