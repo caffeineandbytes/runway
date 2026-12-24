@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Valid but unused outside the db job: building the app needs no database. It names
-  # runway_app so settings pass the role guard.
+  # Valid but unused outside the db and e2e jobs: building the app needs no database. It
+  # names runway_app so settings pass the role guard.
   DATABASE_URL: postgresql+psycopg://runway_app:runway_app@localhost:5433/runway
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 
@@ -86,7 +86,22 @@ jobs:
   e2e:
     runs-on: ubuntu-24.04
     env:
-      E2E_BASE_URL: http://localhost:4173
+      MIGRATION_DATABASE_URL: postgresql+psycopg://runway_owner:runway_owner@localhost:5433/runway
+      DATABASE_ADMIN_URL: postgresql+psycopg://runway:runway@localhost:5433/runway
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: runway
+          POSTGRES_PASSWORD: runway
+          POSTGRES_DB: runway
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U runway -d runway"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,19 +109,8 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: frontend
-      - run: pnpm build
-        working-directory: frontend
-      - name: Start backend and built frontend
-        run: |
-          (cd backend && nohup uv run --locked uvicorn finance.api.app:create_app --factory --port 8000 > ../backend.log 2>&1 &)
-          (cd frontend && nohup pnpm preview > ../frontend.log 2>&1 &)
-          for url in http://127.0.0.1:8000/api/health "$E2E_BASE_URL"; do
-            for _ in $(seq 60); do curl -fsS -o /dev/null "$url" && break; sleep 1; done
-            curl -fsS -o /dev/null "$url"
-          done
+      # Builds the UI, sets up runway_test, and starts its own server.
       - run: make e2e
-      - if: failure()
-        run: cat backend.log frontend.log
 
   secrets:
     runs-on: ubuntu-24.04

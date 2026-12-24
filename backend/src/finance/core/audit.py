@@ -32,6 +32,7 @@ class AuditAction(StrEnum):
     CREATE = "create"
     UPDATE = "update"
     VOID = "void"
+    DELETE = "delete"
 
 
 @dataclass(frozen=True, slots=True)

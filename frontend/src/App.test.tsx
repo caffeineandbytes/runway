@@ -1,28 +1,105 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { createApiClient } from "./api/client";
 
-function clientReturning(response: Response) {
-  return createApiClient("http://localhost", () => Promise.resolve(response));
+const UNREACHABLE = "Can't reach the server. Try again.";
+
+/** Answers each request to /api/session by its method. A missing method is unreachable. */
+function clientAnswering(answers: Partial<Record<string, () => Response>>) {
+  return createApiClient("http://localhost", (input, init) => {
+    const request = new Request(input, init);
+    const answer = answers[request.method];
+    return answer !== undefined && new URL(request.url).pathname === "/api/session"
+      ? Promise.resolve(answer())
+      : Promise.reject(new TypeError("Failed to fetch"));
+  });
+}
+
+function noContent() {
+  return new Response(null, { status: 204 });
+}
+
+function refused(status: number, detail: string) {
+  return new Response(JSON.stringify({ detail }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function unauthorized(detail: string) {
+  return refused(401, detail);
+}
+
+async function submitPassword() {
+  fireEvent.change(await screen.findByLabelText(/password/i), {
+    target: { value: "fake-password-one" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
 describe("App", () => {
-  it("shows the API health status", async () => {
-    const client = clientReturning(
-      new Response(JSON.stringify({ status: "ok" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
-    render(<App client={client} />);
-    expect(await screen.findByText("ok")).toBeInTheDocument();
+  it("shows the sign-in screen when signed out", async () => {
+    render(<App client={clientAnswering({ GET: () => unauthorized("not_signed_in") })} />);
+    expect(await screen.findByLabelText(/password/i)).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("says when the API is unreachable", async () => {
-    const client = clientReturning(new Response("", { status: 502 }));
+  it("shows the home screen when signed in", async () => {
+    render(<App client={clientAnswering({ GET: noContent })} />);
+    expect(await screen.findByText("No accounts yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+  });
+
+  it("says when the password is wrong", async () => {
+    const client = clientAnswering({
+      GET: () => unauthorized("not_signed_in"),
+      POST: () => unauthorized("wrong_password"),
+    });
     render(<App client={client} />);
-    expect(await screen.findByText("unreachable")).toBeInTheDocument();
+    await submitPassword();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wrong password.");
+  });
+
+  it.each([
+    { problem: "the request fails", answers: {} },
+    {
+      problem: "the server answers 403",
+      answers: { POST: () => refused(403, "wrong_origin") },
+    },
+  ])("says when signing in can't reach the server: $problem", async ({ answers }) => {
+    const client = clientAnswering({ GET: () => unauthorized("not_signed_in"), ...answers });
+    render(<App client={client} />);
+    await submitPassword();
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
+  });
+
+  it("stays on the home screen and says so when signing out can't reach the server", async () => {
+    render(<App client={clientAnswering({ GET: noContent })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
+    expect(screen.getByText("No accounts yet")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the sign-in screen when signing out finds the session already ended", async () => {
+    const client = clientAnswering({
+      GET: noContent,
+      DELETE: () => unauthorized("not_signed_in"),
+    });
+    render(<App client={client} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument();
+    expect(screen.queryByText("No accounts yet")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the sign-in screen and says so when loading can't reach the server", async () => {
+    render(<App client={clientAnswering({})} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
+    expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
   });
 });

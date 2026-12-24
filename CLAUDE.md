@@ -19,11 +19,13 @@ Available once chunk 1 of PLAN.md is done.
   positive. A credit card with money owed has a negative balance.
 - Entries and bank_lines are insert-only. To change a transaction, void it and insert a
   linked replacement in one database transaction.
-- Every write endpoint takes an idempotency key, so a retry can't save twice.
+- Every write endpoint takes an idempotency key, so a retry can't save twice. Exceptions:
+  sign-in and sign-out, where repeating does no harm.
 - Financial dates are calendar dates (`datetime.date`), not timestamps. Audit times are UTC.
 - finance.core imports no I/O, clock, or framework. Pass `as_of` in as an argument.
 - Every write goes through a service that writes its audit event in the same database
-  transaction.
+  transaction. Exceptions: a session's last-used time and deleting expired sessions, which
+  are bookkeeping.
 - Never hard-delete financial records. Void them with a reason. Never write to a closed
   period.
 - Validate all external input with Pydantic at the boundary: requests, files, model output.
@@ -49,5 +51,7 @@ Available once chunk 1 of PLAN.md is done.
 
 - `PLAN.md`: build order and workflow
 - `docs/architecture.md`: structure, tables, ledger, and standards
+- `docs/sign-in.md`: sign-in flow, sessions, and accepted gaps
+- `docs/audit-log.md`: audit event format, rules, and limits
 - `docs/adr/`: decisions. Add a new one to replace an old one
 - `docs/specs/`: the spec for the chunk in progress

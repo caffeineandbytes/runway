@@ -1,6 +1,6 @@
 # Build plan
 
-The app is built in 22 chunks. Each one is a branch, a few Claude Code sessions at most, and a merge. Every phase ends with something that works.
+The app is built in 24 chunks. Each one is a branch, a few Claude Code sessions at most, and a merge. Every phase ends with something that works.
 
 Related: [architecture](docs/architecture.md) · [decisions](docs/adr/) · [rules for Claude Code](CLAUDE.md)
 
@@ -19,9 +19,9 @@ Once a chunk ships, delete its spec. Git keeps the history, and anything worth k
 **Changing the plan:** edit this file in the same branch as the work that prompted it. If the change affects the architecture, update `docs/architecture.md` and add a record in `docs/adr/`. Finished chunks stay as they are; new work gets a new chunk.
 
 - Cheap to change at any time: screens, charts, receipt provider, import formats, doing receipts (phase 5) before projections (phases 3 and 4).
-- Expensive once real data exists: money representation, ledger shape, audit log. Settle these in chunks 2, 3, and 5.
+- Expensive once real data exists: money representation, ledger shape, audit log. Settle these in chunks 2, 3, and 5a.
 
-**Closest review:** the diffs for chunks 2, 3, 5, 9, 10, 13, and 18 get a line-by-line human read. Mistakes there produce wrong numbers without any error.
+**Closest review:** the diffs for chunks 2, 3, 5a, 5b, 9, 10, 13, and 18 get a line-by-line human read. Mistakes there produce wrong numbers without any error.
 
 ## Chunks
 
@@ -65,23 +65,27 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 - Done when: the app role's attempts to update or delete an audit event fail; a forced error rolls back the change and its event together; altering a row as the owner makes `verify-audit` name that row.
 - Limit: someone with owner access could rebuild the whole chain, so chunk 6 stores the latest hash outside the database.
 
-**[ ] 4. Sign-in and app shell (M)**
+**[X] 4. Sign-in (M)**
 
-- Build: passkey sign-in with a recovery path, secure session cookies, CSRF protection, strict content security policy, rate limiting, idempotency keys, a layout that works on phone and desktop screens.
-- Watch for: a passkey is tied to the site's address. The final address has to be chosen before a real passkey is registered in chunk 6.
-- Done when: every route rejects signed-out requests, checked by a test that lists all routes automatically, and sending the same write twice saves it once.
+- Build: sign-in with one strong password, stored only as an Argon2 hash; `make set-password` on the server to set it, or to replace it and sign out every device; secure session cookies backed by PostgreSQL; CSRF protection; a strict content security policy; a sign-in page and an empty home page with a sign-out button, both usable on a phone.
+- Done when: every route rejects signed-out requests unless it is on a short public list, checked by a test that lists all routes automatically; resetting the password ends every session; and the page the browser loads carries the policy.
 
 ### Phase 2: Accounts
 
-**[ ] 5. Accounts and ledger (L)**
+**[ ] 5a. Ledger and accounts (M)**
 
-- Build: checking, savings, credit card, cash, and category accounts; a starter category list; opening balances; add, change, and void transactions; transfers; pending vs posted; a history panel on each transaction. Each entry has its own date, since a transfer can leave on Friday and arrive on Monday.
-- Done when: the service and the database both reject entries that don't sum to zero; all ledger entries together always sum to zero; transfers and card payments never count as spending; two tabs changing one transaction produce a conflict instead of a lost update.
+- Build: the ledger tables, shaped for everything in 5b (a date on each entry, since a transfer can leave on Friday and arrive on Monday; pending vs posted; the link from a voided transaction to its replacement); checking, savings, credit card, cash, and category accounts; a starter category list; opening balances; idempotency keys on every write except sign-in and sign-out; an accounts screen with balances; navigation that works on phone and desktop screens.
+- Done when: the service and the database both reject entries that don't sum to zero; all ledger entries together always sum to zero; an account added with an opening balance shows that balance; sending the same write twice saves it once.
+
+**[ ] 5b. Transactions (M)**
+
+- Build: add, change, and void transactions; transfers and card payments; marking a pending transaction as posted; a transaction list for each account; a history panel on each transaction.
+- Done when: transfers and card payments never count as spending; changing a transaction voids it and adds a linked replacement in one step, and the history shows both; two tabs changing one transaction produce a conflict instead of a lost update; the 5a ledger checks still pass after every kind of change.
 
 **[ ] 6. Private deployment and backups (M)**
 
-- Build: deployment with [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) or similar for private HTTPS (leave its public Funnel option off), automatic start after a reboot, disk encryption, nightly encrypted off-site backups of the database and files, latest audit hash saved with each backup, a restore script, and an alert when a backup or job fails.
-- Done when: the app opens on a phone, laptop, and desktop but not from a device outside the VPN; a backup has been restored to a clean machine, balances match, and `verify-audit` passes.
+- Build: deployment with [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) or similar for private HTTPS (leave its public Funnel option off), `APP_ORIGIN` and `UI_DIR` set on the server, PostgreSQL's `log_error_verbosity` set to `terse` so its log leaves out row contents, automatic start after a reboot, disk encryption, nightly encrypted off-site backups of the database and files, latest audit hash saved with each backup, a restore script, and an alert when a backup or job fails.
+- Done when: the app opens on a phone, laptop, and desktop but not from a device outside the VPN; sign-in works on a real phone, including in Safari; a backup has been restored to a clean machine, balances match, and `verify-audit` passes.
 - **Enter real data only after this chunk.**
 
 **[ ] 7. File import (M)**
@@ -177,6 +181,13 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 - Build: a pass through [OWASP ASVS](https://github.com/OWASP/ASVS), and a written threat model (lost phone, stolen backup, malicious upload, leaked API key, compromised dependency), a fix or an accepted-risk note for each, key rotation, a retention setting for receipt images (each deletion is itself audited), load test with 10 years of synthetic data.
 - Done when: the performance targets in [the standards](docs/architecture.md#standards) pass in CI and a key rotation has been rehearsed.
+
+**[ ] 23. Passkeys (M)**
+
+- Depends on chunk 6. Can be done any time after it.
+- Build: passkey sign-in beside the password, using the same sessions; add and remove passkeys; a recovery path for a lost device.
+- Watch for: a passkey is tied to the site's address. The final address has to be chosen in chunk 6 before a real passkey is registered.
+- Done when: a passkey signs in on a phone, laptop, and desktop at the real address; a removed passkey no longer signs in, and the sessions it started have ended; losing every passkey doesn't lock the user out.
 
 ## Out of scope
 

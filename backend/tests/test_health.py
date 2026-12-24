@@ -13,8 +13,3 @@ def test_health_returns_ok() -> None:
         response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
-
-
-def test_health_is_the_only_route() -> None:
-    paths = set(create_app().openapi()["paths"])
-    assert paths == {"/api/health"}

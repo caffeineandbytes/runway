@@ -1,5 +1,6 @@
 """Runtime settings, read from the environment or the repo-root .env file."""
 
+import re
 from pathlib import Path
 
 from pydantic import PostgresDsn, ValidationError, field_validator
@@ -10,6 +11,13 @@ ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
 APP_ROLE = "runway_app"
 OWNER_ROLE = "runway_owner"
+
+# Lowercase, with an optional port and nothing after it.
+ORIGIN_PATTERN = re.compile(
+    r"(https://[a-z0-9-]+(\.[a-z0-9-]+)*|http://localhost)(:[1-9][0-9]{0,4})?"
+)
+# Browsers leave a scheme's default port out of Origin.
+DEFAULT_PORTS = {"https": "443", "http": "80"}
 
 
 class SettingsError(Exception):
@@ -36,6 +44,10 @@ class Settings(BaseSettings):
     # The superuser: only scripts/db_roles.py. No role guard, since its name depends on
     # the PostgreSQL install.
     database_admin_url: PostgresDsn | None = None
+    # The app's address, exactly as browsers send it in Origin.
+    app_origin: str = "http://localhost:5173"
+    # Absolute path of the built UI. Unset in development.
+    ui_dir: Path | None = None
 
     # The role guard. An old .env that still points the app at the superuser fails at
     # startup instead of quietly running with every permission.
@@ -48,6 +60,23 @@ class Settings(BaseSettings):
     @classmethod
     def _migration_url_is_the_owner_role(cls, url: PostgresDsn | None) -> PostgresDsn | None:
         return None if url is None else _require_role(url, OWNER_ROLE)
+
+    @field_validator("app_origin")
+    @classmethod
+    def _app_origin_is_what_browsers_send(cls, origin: str) -> str:
+        scheme, _, rest = origin.partition("://")
+        port = rest.partition(":")[2]
+        if not ORIGIN_PATTERN.fullmatch(origin) or port == DEFAULT_PORTS[scheme]:
+            raise ValueError("must be https://host or http://localhost, as browsers send it")
+        return origin
+
+    # A relative path, or an empty value, would serve files from wherever the server started.
+    @field_validator("ui_dir")
+    @classmethod
+    def _ui_dir_is_absolute(cls, ui_dir: Path | None) -> Path | None:
+        if ui_dir is not None and not ui_dir.is_absolute():
+            raise ValueError("must be an absolute path")
+        return ui_dir
 
 
 def load_settings(env_file: Path | None = ENV_FILE) -> Settings:

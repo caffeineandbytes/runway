@@ -13,7 +13,7 @@ OWNER_URL = "postgresql+psycopg://runway_owner:p@localhost:5433/db"
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "DATABASE_ADMIN_URL"):
+    for name in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "DATABASE_ADMIN_URL", "APP_ORIGIN"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -108,3 +108,43 @@ def test_all_three_urls_load(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_default_env_file_is_the_repo_root_one(repo_root: Path) -> None:
     assert repo_root / ".env" == ENV_FILE
+
+
+@pytest.mark.parametrize("origin", ["https://runway.example.ts.net", "http://localhost:5173"])
+def test_app_origin_as_a_browser_sends_it_loads(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", APP_URL)
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    assert load_settings(env_file=None).app_origin == origin
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://example.com",
+        "http://localhost:5173/",
+        "https://runway.example.ts.net:443",
+        "http://localhost:80",
+    ],
+    ids=["http off localhost", "trailing slash", "default https port", "default http port"],
+)
+def test_app_origin_no_browser_would_send_is_rejected_without_its_value(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", APP_URL)
+    monkeypatch.setenv("APP_ORIGIN", origin)
+    with pytest.raises(SettingsError, match="APP_ORIGIN") as caught:
+        load_settings(env_file=None)
+    for text in (str(caught.value), repr(caught.value)):
+        assert origin not in text
+
+
+@pytest.mark.parametrize("ui_dir", ["", "frontend/dist"], ids=["empty", "relative"])
+def test_ui_dir_that_is_not_absolute_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, ui_dir: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", APP_URL)
+    monkeypatch.setenv("UI_DIR", ui_dir)
+    with pytest.raises(SettingsError, match=r"UI_DIR \(value_error\)"):
+        load_settings(env_file=None)

@@ -1,41 +1,57 @@
 import { useEffect, useState } from "react";
 
 import { type ApiClient, createApiClient } from "./api/client";
+import { HomeScreen } from "./HomeScreen";
+import { getSession, UNREACHABLE } from "./session";
+import { SignInScreen } from "./SignInScreen";
 
-type HealthState = { kind: "loading" } | { kind: "ok"; status: string } | { kind: "error" };
+type Screen = { name: "loading" } | { name: "sign-in"; error: string | null } | { name: "home" };
 
 export function App({ client }: { client?: ApiClient }) {
-  const [health, setHealth] = useState<HealthState>({ kind: "loading" });
+  // Made once, so every screen shares one client.
+  const [api] = useState(() => client ?? createApiClient());
+  const [screen, setScreen] = useState<Screen>({ name: "loading" });
 
   useEffect(() => {
-    const api = client ?? createApiClient();
     let cancelled = false;
-    api
-      .GET("/api/health")
-      .then(({ data }) => {
-        if (!cancelled) {
-          setHealth(data ? { kind: "ok", status: data.status } : { kind: "error" });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setHealth({ kind: "error" });
-        }
-      });
+    void getSession(api).then((answer) => {
+      if (cancelled) return;
+      if (answer === "ok") {
+        setScreen({ name: "home" });
+      } else {
+        setScreen({ name: "sign-in", error: answer === "unreachable" ? UNREACHABLE : null });
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [api]);
 
-  return (
-    <main>
-      <h1>Runway</h1>
-      <p>
-        API health:{" "}
-        <output aria-label="API health">
-          {health.kind === "loading" ? "checking…" : health.kind === "ok" ? health.status : "unreachable"}
-        </output>
-      </p>
-    </main>
-  );
+  switch (screen.name) {
+    case "loading":
+      return (
+        <main>
+          <h1>Runway</h1>
+        </main>
+      );
+    case "sign-in":
+      return (
+        <SignInScreen
+          api={api}
+          initialError={screen.error}
+          onSignedIn={() => {
+            setScreen({ name: "home" });
+          }}
+        />
+      );
+    case "home":
+      return (
+        <HomeScreen
+          api={api}
+          onSignedOut={() => {
+            setScreen({ name: "sign-in", error: null });
+          }}
+        />
+      );
+  }
 }

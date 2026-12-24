@@ -1,0 +1,40 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 24rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* iOS zooms in on a text field smaller than 16px. */
+input,
+button {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 1rem;
+}
+
+/* Tall enough to tap. */
+button {
+  min-height: 44px;
+}
+
+[role="alert"] {
+  color: #b00020;
+}

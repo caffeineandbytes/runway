@@ -14,7 +14,7 @@ SAMPLE_PATHS = [
     "backend/src/finance/core/money.py",
     "backend/tests/test_settings.py",
     "frontend/src/App.tsx",
-    "frontend/e2e/health.spec.ts",
+    "frontend/e2e/sign-in.spec.ts",
 ]
 
 

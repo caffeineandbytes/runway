@@ -8,6 +8,7 @@ license = "MIT"
 requires-python = "==3.14.*"
 dependencies = [
   "alembic>=1.16",
+  "argon2-cffi>=25.1.0",
   "fastapi>=0.168.3",
   "psycopg[binary]>=3.3.10",
   "pydantic>=2.11",
@@ -17,6 +18,7 @@ dependencies = [
 ]
 
 [project.scripts]
+set-password = "finance.cli.set_password:main"
 verify-audit = "finance.cli.verify_audit:main"
 
 [dependency-groups]
