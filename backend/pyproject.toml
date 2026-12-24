@@ -30,7 +30,7 @@ dev = [
   "pre-commit>=4.2",
   "basedpyright>=1.31",
   "pytest>=8.4",
-  "ruff>=0.12",
+  "ruff>=0.17.8",
 ]
 
 [tool.uv]

@@ -26,6 +26,7 @@ from finance.core.audit import (
     JsonValue,
     canonical_bytes,
     compute_hash,
+    snapshot_time,
 )
 from finance.core.money import Currency, Money
 
@@ -97,8 +98,8 @@ def events() -> st.SearchStrategy[EventFields]:
         occurred_at=aware_datetimes(),
         actor=actors(),
         action=st.sampled_from(AuditAction),
-        record_type=texts(),
-        record_id=texts(),
+        record_type=texts(min_size=1),
+        record_id=texts(min_size=1),
         before=st.none() | payloads(),
         after=st.none() | payloads(),
         reason=st.none() | texts(),
@@ -169,8 +170,8 @@ def reordered(value: JsonValue, rng: random.Random) -> JsonValue:
 FIELD_CHANGES: dict[str, st.SearchStrategy[object]] = {
     "occurred_at": aware_datetimes(),
     "action": st.sampled_from(AuditAction),
-    "record_type": texts(),
-    "record_id": texts(),
+    "record_type": texts(min_size=1),
+    "record_id": texts(min_size=1),
     "before": st.none() | payloads(),
     "after": st.none() | payloads(),
     "reason": st.none() | texts(),
@@ -364,6 +365,25 @@ def test_string_that_cannot_be_stored_raises_value_error(build: Callable[[], Eve
 def test_actor_with_empty_id_raises() -> None:
     with pytest.raises(ValueError):  # noqa: PT011 - any wording will do
         Actor(ActorType.SYSTEM, "")
+
+
+@pytest.mark.parametrize("field", ["record_type", "record_id"])
+def test_event_with_an_empty_record_field_raises(field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        an_event(**{field: ""})
+
+
+@given(aware_datetimes())
+def test_snapshot_time_is_the_same_at_any_offset(moment: datetime) -> None:
+    text = snapshot_time(moment)
+    assert text == snapshot_time(moment.astimezone(UTC))
+    assert text.endswith("+00:00")
+    assert datetime.fromisoformat(text) == moment
+
+
+def test_naive_snapshot_time_raises() -> None:
+    with pytest.raises(ValueError, match="time zone"):
+        snapshot_time(datetime(2026, 12, 17, 8, 30))  # noqa: DTZ001
 
 
 def test_actor_is_frozen() -> None:

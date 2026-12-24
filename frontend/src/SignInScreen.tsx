@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { ApiClient } from "./api/client";
-import { signIn, UNREACHABLE } from "./session";
+import { PROBLEM_MESSAGES, signIn } from "./session";
 
 interface Props {
   api: ApiClient;
@@ -23,7 +23,7 @@ export function SignInScreen({ api, initialError, onSignedIn }: Props) {
       onSignedIn();
       return;
     }
-    setError(answer === "unauthorized" ? "Wrong password." : UNREACHABLE);
+    setError(answer === "unauthorized" ? "Wrong password." : PROBLEM_MESSAGES[answer]);
     setBusy(false);
   }
 
