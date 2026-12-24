@@ -65,7 +65,7 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 - Done when: the app role's attempts to update or delete an audit event fail; a forced error rolls back the change and its event together; altering a row as the owner makes `verify-audit` name that row.
 - Limit: someone with owner access could rebuild the whole chain, so chunk 6 stores the latest hash outside the database.
 
-**[ ] 4. Sign-in (M)**
+**[X] 4. Sign-in (M)**
 
 - Build: sign-in with one strong password, stored only as an Argon2 hash; `make set-password` on the server to set it, or to replace it and sign out every device; secure session cookies backed by PostgreSQL; CSRF protection; a strict content security policy; a sign-in page and an empty home page with a sign-out button, both usable on a phone.
 - Done when: every route rejects signed-out requests unless it is on a short public list, checked by a test that lists all routes automatically; resetting the password ends every session; and the page the browser loads carries the policy.
