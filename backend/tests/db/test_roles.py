@@ -36,6 +36,10 @@ EXPECTED_APP_GRANTS: dict[str, frozenset[str]] = {
     "alembic_version": frozenset(),
     # Insert-only: an event is never changed or removed.
     "audit_events": frozenset({"SELECT", "INSERT"}),
+    # DELETE because sessions expire.
+    "sessions": frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),
+    # There is one user, and it is never removed.
+    "users": frozenset({"SELECT", "INSERT", "UPDATE"}),
 }
 
 

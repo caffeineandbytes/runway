@@ -4,13 +4,16 @@ Every engine checks current_database() before any test uses it, so a misconfigur
 stops instead of touching the development database.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import PostgresDsn
 from sqlalchemy import Engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from finance.api.app import create_app
 from finance.db import make_engine, make_session_factory
 from finance.settings import Settings, load_settings
 
@@ -114,3 +117,33 @@ def clean_audit_log(owner_engine: Engine, test_support: None) -> None:
         # A test that failed with a transaction still open would otherwise hang the run.
         connection.execute(text("SET LOCAL lock_timeout = '5s'"))
         connection.execute(text("TRUNCATE audit_events, test_support.widgets"))
+
+
+@pytest.fixture
+def clean_sign_in(owner_engine: Engine) -> None:
+    """Empties users, sessions, and audit_events before a test. Only the owner can."""
+    with owner_engine.begin() as connection:
+        # A test that failed with a transaction still open would otherwise hang the run.
+        connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+        connection.execute(text("TRUNCATE users, sessions, audit_events"))
+
+
+@pytest.fixture
+def new_device(db_settings: Settings, clean_sign_in: None) -> Iterator[Callable[[], TestClient]]:
+    """Makes browsers that aren't signed in, each with its own cookies.
+
+    The address is https because the session cookie is Secure.
+    """
+    with ExitStack() as devices:
+
+        def make() -> TestClient:
+            client = TestClient(
+                create_app(db_settings),
+                base_url="https://testserver",
+                headers={"Origin": db_settings.app_origin},
+                # A server error comes back as a response, the way a browser would see it.
+                raise_server_exceptions=False,
+            )
+            return devices.enter_context(client)
+
+        yield make

@@ -83,10 +83,11 @@ def actors() -> st.SearchStrategy[Actor]:
 
 
 def is_writable(fields: EventFields) -> bool:
-    """What the writer and the database insist on: a payload, and a reason for a void."""
+    """What the writer and the database insist on: a payload, and a reason to void or delete."""
     has_payload = fields.before is not None or fields.after is not None
     has_reason = fields.reason is not None and fields.reason.strip() != ""
-    return has_payload and (fields.action is not AuditAction.VOID or has_reason)
+    needs_reason = fields.action in {AuditAction.VOID, AuditAction.DELETE}
+    return has_payload and (has_reason or not needs_reason)
 
 
 def events() -> st.SearchStrategy[EventFields]:
@@ -372,7 +373,7 @@ def test_actor_is_frozen() -> None:
 
 
 def test_enums_match_the_database_check_constraints() -> None:
-    assert {str(action) for action in AuditAction} == {"create", "update", "void"}
+    assert {str(action) for action in AuditAction} == {"create", "update", "void", "delete"}
     assert {str(actor_type) for actor_type in ActorType} == {"user", "import", "model", "system"}
 
 

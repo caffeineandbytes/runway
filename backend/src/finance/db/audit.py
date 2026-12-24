@@ -81,8 +81,9 @@ def record_event(  # noqa: PLR0913 - every argument is required, by design
     """
     if before is None and after is None:
         raise ValueError("an audit event needs before, after, or both")
-    if action == AuditAction.VOID and (reason is None or not reason.strip()):
-        raise ValueError("a void needs a reason")
+    needs_reason = action in {AuditAction.VOID, AuditAction.DELETE}
+    if needs_reason and (reason is None or not reason.strip()):
+        raise ValueError(f"a {action.value} needs a reason")
 
     # The caller's own pending changes go first, so an error in them isn't reported as an
     # audit error.

@@ -348,6 +348,30 @@ def test_void_without_a_reason_raises(
     )
 
 
+@pytest.mark.parametrize("reason", BLANK_REASONS.values(), ids=BLANK_REASONS.keys())
+def test_delete_without_a_reason_raises(
+    app_sessions: sessionmaker[Session], reason: str | None
+) -> None:
+    assert_refused(
+        app_sessions,
+        ValueError,
+        lambda session: write_event(
+            session, action=AuditAction.DELETE, before={"name": "a"}, after=None, reason=reason
+        ),
+    )
+
+
+def test_delete_with_a_reason_is_saved_and_verifies(app_sessions: sessionmaker[Session]) -> None:
+    with app_sessions.begin() as session:
+        write_event(
+            session, action=AuditAction.DELETE, before={"name": "a"}, after=None, reason="expired"
+        )
+    with app_sessions() as session:
+        stored = session.execute(text("SELECT action, reason FROM audit_events")).one()
+    assert tuple(stored) == ("delete", "expired")
+    assert chain_problems(app_sessions) == set()
+
+
 def test_both_payloads_none_raises(app_sessions: sessionmaker[Session]) -> None:
     assert_refused(
         app_sessions, ValueError, lambda session: write_event(session, before=None, after=None)
@@ -498,7 +522,7 @@ def test_unknown_actor_type_is_rejected(app_engine: Engine, actor_type: str) -> 
     assert_rejected(app_engine, a_row(actor_type=actor_type), errors.CheckViolation)
 
 
-@pytest.mark.parametrize("action", ["replace", "delete", "approve", "CREATE", ""])
+@pytest.mark.parametrize("action", ["replace", "random", "approve", "CREATE", ""])
 def test_unknown_action_is_rejected(app_engine: Engine, action: str) -> None:
     assert_rejected(app_engine, a_row(action=action), errors.CheckViolation)
 
@@ -512,6 +536,16 @@ def test_void_without_a_reason_is_rejected(app_engine: Engine, reason: str | Non
 def test_void_with_a_reason_is_accepted(app_engine: Engine) -> None:
     with app_engine.begin() as connection:
         insert_row(connection, a_row(action="void", before='{"name": "a"}', reason="duplicate"))
+
+
+@pytest.mark.parametrize("reason", BLANK_REASONS.values(), ids=BLANK_REASONS.keys())
+def test_delete_without_a_reason_is_rejected(app_engine: Engine, reason: str | None) -> None:
+    row = a_row(action="delete", before='{"name": "a"}', after=None, reason=reason)
+    # The same row with a reason is accepted, so the reason is why this one isn't.
+    with app_engine.connect() as connection:
+        insert_row(connection, {**row, "reason": "expired"})
+        connection.rollback()
+    assert_rejected(app_engine, row, errors.CheckViolation)
 
 
 def test_both_payloads_null_is_rejected(app_engine: Engine) -> None:
