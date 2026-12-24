@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from pydantic import PostgresDsn
 
 from finance.api.app import create_app
@@ -25,6 +26,11 @@ POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
+SECURITY_HEADERS = {
+    "content-security-policy": POLICY,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "same-origin",
+}
 
 # A constant, so a logged traceback, which quotes source lines, can't show the text itself.
 ERROR_MESSAGE = "Quokka failing row 2718281828"
@@ -59,6 +65,11 @@ def settings_with(ui_dir: Path | None = None) -> Settings:
         app_origin=ORIGIN,
         ui_dir=ui_dir,
     )
+
+
+def assert_security_headers(response: Response) -> None:
+    for name, value in SECURITY_HEADERS.items():
+        assert response.headers.get_list(name) == [value]
 
 
 def client_for(app: FastAPI) -> TestClient:
@@ -115,7 +126,7 @@ def test_api_documentation_is_not_served(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 404
 
 
-def test_built_ui_loads_signed_out_and_every_response_has_the_policy(tmp_path: Path) -> None:
+def test_built_ui_loads_and_every_response_has_the_security_headers(tmp_path: Path) -> None:
     page = "<!doctype html><title>Built page</title>"
     (tmp_path / "index.html").write_text(page)
     with client_for(create_app(settings_with(ui_dir=tmp_path))) as client:
@@ -127,7 +138,7 @@ def test_built_ui_loads_signed_out_and_every_response_has_the_policy(tmp_path: P
     assert signed_out.status_code == 401
     assert wrong_origin.status_code == 403
     for response in (ui, signed_out, wrong_origin):
-        assert response.headers.get_list("content-security-policy") == [POLICY]
+        assert_security_headers(response)
 
 
 def test_missing_ui_folder_stops_startup(tmp_path: Path) -> None:
@@ -158,6 +169,6 @@ def test_unexpected_error_is_a_500_that_logs_its_type_but_not_its_message(
         response = client.get("/api/failing")
     assert response.status_code == 500
     assert response.json() == {"detail": "internal_error"}
-    assert response.headers.get_list("content-security-policy") == [POLICY]
+    assert_security_headers(response)
     assert "RouteError" in caplog.text
     assert ERROR_MESSAGE not in caplog.text

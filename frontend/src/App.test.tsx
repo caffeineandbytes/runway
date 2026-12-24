@@ -5,6 +5,8 @@ import { App } from "./App";
 import { createApiClient } from "./api/client";
 
 const UNREACHABLE = "Can't reach the server. Try again.";
+const REFUSED =
+  "The server refused the request. Check that you opened Runway at its usual address.";
 
 /** Answers each request to /api/session by its method. A missing method is unreachable. */
 function clientAnswering(answers: Partial<Record<string, () => Response>>) {
@@ -65,16 +67,28 @@ describe("App", () => {
   });
 
   it.each([
-    { problem: "the request fails", answers: {} },
+    { problem: "the request fails", answers: {}, message: UNREACHABLE },
     {
-      problem: "the server answers 403",
+      problem: "the server refuses the address",
       answers: { POST: () => refused(403, "wrong_origin") },
+      message: REFUSED,
     },
-  ])("says when signing in can't reach the server: $problem", async ({ answers }) => {
+  ])("says why signing in failed when $problem", async ({ answers, message }) => {
     const client = clientAnswering({ GET: () => unauthorized("not_signed_in"), ...answers });
     render(<App client={client} />);
     await submitPassword();
-    expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("stays on the home screen and says so when signing out is refused", async () => {
+    const client = clientAnswering({
+      GET: noContent,
+      DELETE: () => refused(403, "wrong_origin"),
+    });
+    render(<App client={client} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+    expect(screen.getByText("No accounts yet")).toBeInTheDocument();
   });
 
   it("stays on the home screen and says so when signing out can't reach the server", async () => {
