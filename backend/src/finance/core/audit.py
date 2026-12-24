@@ -63,6 +63,23 @@ class EventFields:
     correlation_id: UUID
     prev_hash: bytes
 
+    def __post_init__(self) -> None:
+        if not self.record_type:
+            raise ValueError("record_type must not be empty")
+        if not self.record_id:
+            raise ValueError("record_id must not be empty")
+
+
+def snapshot_time(moment: datetime) -> str:
+    """A time as a snapshot holds it: ISO 8601 in UTC.
+
+    PostgreSQL returns times in UTC, so without this a time written at another offset would
+    look different in the next event's before.
+    """
+    if moment.utcoffset() is None:
+        raise ValueError("a snapshot time must have a time zone")
+    return moment.astimezone(UTC).isoformat()
+
 
 def canonical_bytes(fields: EventFields) -> bytes:
     """The event's canonical JSON, as UTF-8, in the form its hash_version names.

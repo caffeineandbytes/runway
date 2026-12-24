@@ -8,7 +8,7 @@ from argon2.exceptions import VerifyMismatchError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from finance.core.audit import Actor, ActorType, AuditAction, JsonValue
+from finance.core.audit import Actor, ActorType, AuditAction, JsonValue, snapshot_time
 from finance.db.audit import record_event
 from finance.db.users import USER_ID, User
 from finance.services.sessions import create_session, end_all_sessions
@@ -100,6 +100,6 @@ def _lock_user(session: Session) -> User | None:
 def _snapshot(user: User) -> dict[str, JsonValue]:
     """What an audit event may hold about the user. Never the password's hash."""
     return {
-        "created_at": user.created_at.isoformat(),
-        "password_changed_at": user.password_changed_at.isoformat(),
+        "created_at": snapshot_time(user.created_at),
+        "password_changed_at": snapshot_time(user.password_changed_at),
     }
