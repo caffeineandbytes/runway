@@ -33,6 +33,8 @@ from finance.db.base import Base
 # Any fixed number works, as long as nothing else in the app locks on it.
 AUDIT_CHAIN_LOCK = 7_283_001
 
+ACTIONS_THAT_NEED_REASON = frozenset({AuditAction.VOID, AuditAction.DELETE})
+
 
 class AuditWriteError(Exception):
     """The database rejected an audit event. Names the constraint, never the payload."""
@@ -81,8 +83,7 @@ def record_event(  # noqa: PLR0913 - every argument is required, by design
     """
     if before is None and after is None:
         raise ValueError("an audit event needs before, after, or both")
-    needs_reason = action in {AuditAction.VOID, AuditAction.DELETE}
-    if needs_reason and (reason is None or not reason.strip()):
+    if action in ACTIONS_THAT_NEED_REASON and (reason is None or not reason.strip()):
         raise ValueError(f"a {action.value} needs a reason")
 
     # The caller's own pending changes go first, so an error in them isn't reported as an
