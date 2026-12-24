@@ -93,65 +93,7 @@ Spending is the total of entries in expense categories, so transfers and card pa
 
 ## Sign-in
 
-One user, one password. `make set-password` on the server stores it as an Argon2 hash. Running it again is the recovery path: it replaces the password and signs out every device.
-
-**Signing in**
-
-```mermaid
-sequenceDiagram
-  actor You
-  participant B as Browser
-  participant A as FastAPI
-  participant D as PostgreSQL
-
-  You->>B: Type the password
-  B->>A: POST /api/session with the password
-  A->>A: Is Origin the app's own address?
-  Note over A: If not, 403 wrong_origin
-  A->>D: Lock and read the password hash
-  A->>A: Does the password match the hash?
-  Note over A: If not, 401 wrong_password
-  A->>A: Make a random token
-  A->>D: Save the token's hash as a session, plus an audit event
-  A-->>B: 204, with the token in a cookie
-  B-->>You: Home page
-```
-
-**Every request after that**
-
-```mermaid
-sequenceDiagram
-  participant B as Browser
-  participant A as FastAPI
-  participant D as PostgreSQL
-
-  B->>A: Request, with the cookie attached automatically
-  A->>A: If it is a write, is Origin the app's own address?
-  Note over A: If not, 403 wrong_origin
-  A->>D: Find a session matching the token's hash
-  Note over A: None, or expired: 401, and the sign-in page
-  A->>A: Run the route
-  A-->>B: Response
-```
-
-- **Sessions:** each signed-in device has a row in `sessions` and a random token in its cookie. The table holds only the token's hash. A session ends 30 days after sign-in or 7 days after its last use, whichever comes first.
-- **Signing out** deletes the row, so a copy of the cookie stops working too.
-- **Every route needs a session** unless it is on the public router in `api/app.py`: only `getHealth` and `signIn`. The built UI's files are public too. A test lists every route and checks this.
-- **Cross-site requests:** the cookie is `SameSite=Strict`, and every write must come from exactly `APP_ORIGIN`. No token is needed.
-- **One middleware** checks the origin, turns unexpected errors into a 500 without logging their message, and adds the content security policy to every response.
-- **Signing in while the password is being reset:** both lock the `users` row first and hold it until they commit. If the reset is first, sign-in then reads the new hash and the old password fails. If sign-in is first, the reset then deletes the session it made.
-- **Lock order:** `users`, then `sessions`, then the audit log. Finish all deletes before the first `record_event`.
-- **Not audited:** a session's last-used time, and deleting expired sessions. A failed sign-in changes nothing, so it isn't audited either.
-
-Accepted gaps:
-
-- No rate limiting. A long password and a private VPN make guessing impractical, but someone on the VPN could slow sign-in by flooding it.
-- `make set-password` can't tell a long password from a good one.
-- Recovery needs a shell on the server. An unlocked, signed-in device has full access until its session ends or the password is reset.
-- Someone who takes over the API process could replace the password hash. They could already read all the data.
-- `make dev` doesn't send the content security policy, because Vite's live reload needs inline scripts. The end-to-end tests use the built UI, which does.
-- Safari may refuse the `Secure` cookie on `http://localhost`. Develop in Chrome or Firefox.
-- FastAPI's 422 repeats a malformed sign-in body to whoever sent it, so never log 422 bodies.
+One user, one password, and a session in PostgreSQL for each signed-in device. Every route needs a session unless it is on a short public list. The flow diagrams, rules, and accepted gaps are in [Sign-in](sign-in.md).
 
 ## Database roles
 
@@ -168,25 +110,7 @@ Accepted gaps:
 
 ## Audit log
 
-Each row of `audit_events` records one change: who, what, when, why, and full snapshots before and after. A service writes it with `record_event`, in the same database transaction as the change.
-
-- **Actor:** a type and an ID. The ID is a row ID for `user` (`users`), `import` (`import_batches`), and `model` (`extraction_runs`), and a fixed name for `system`, such as `recurrence-expander`. A renamed job never reuses an old name for something else.
-- **Action:** `create`, `update`, `void`, or `delete`; `record_type` says what changed. `void` is for a record that is cancelled but kept, and `delete` for a row that is really removed, such as a session. Both need a reason. Replacing a transaction writes a `void` and a `create` with the same `correlation_id`. To add a verb, replace the check constraint in a new migration, add it to `AuditAction`, and decide whether it needs a reason.
-- **Snapshots:** each audited table has a function that lists the fields to include. Nothing is copied from a model automatically, so a new column can't land in the log by accident.
-- **Hash:** SHA-256 over every column except `id` and `hash`, including the previous event's hash. The input is JSON with sorted keys and no whitespace, in UTF-8, with times in UTC to the microsecond. Floats are refused, because they don't round-trip exactly.
-- **`hash_version`** names that form. Changing what is hashed means adding a version, never editing an old one, so old events keep verifying.
-- **One writer at a time:** the writer takes a transaction-level advisory lock before reading the latest hash. This relies on Read Committed, PostgreSQL's default. A unique `prev_hash` stops the chain from forking even without the lock.
-- **Errors never carry payloads.** PostgreSQL quotes the whole row when a constraint fails, so the writer raises `AuditWriteError` with only the constraint's name. The engine also keeps bound values out of SQLAlchemy's own messages, but PostgreSQL's message can still quote them, so never log a raw database error.
-- **`make verify-audit`** recomputes the chain and prints the ID of each bad row and what is wrong with it.
-
-The log is there to catch accidents and explain numbers, not to stop someone with owner access. It doesn't detect:
-
-- a chain rebuilt from an edited row onwards, or the newest events being deleted. Saving the latest hash with each backup will cover events up to that backup
-- an event that was wrong when it was written
-
-A hand edit that Python can't load, such as an `occurred_at` of `infinity`, stops `verify-audit` with an error instead of being reported as a bad row. The app can't write such a row.
-
-`before` and `after` are readable by anyone who can read the table.
+Each row of `audit_events` records one change, written in the same database transaction as the change. Rows are chained by hash, and `make verify-audit` finds altered ones. The format, rules, and limits are in [Audit log](audit-log.md).
 
 ## Stack
 

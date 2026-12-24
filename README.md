@@ -88,6 +88,8 @@ Python (FastAPI), TypeScript (React), PostgreSQL.
 ## Documentation
 
 - [Architecture](docs/architecture.md): structure, ledger, and standards
+- [Sign-in](docs/sign-in.md): the sign-in flow, sessions, and accepted gaps
+- [Audit log](docs/audit-log.md): what is recorded, and how it is checked
 - [Decisions](docs/adr/): why it is built this way
 - [Build plan](PLAN.md): what comes next
 - [CLAUDE.md](CLAUDE.md): rules for working on this repo with Claude Code

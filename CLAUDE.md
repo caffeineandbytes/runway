@@ -51,5 +51,7 @@ Available once chunk 1 of PLAN.md is done.
 
 - `PLAN.md`: build order and workflow
 - `docs/architecture.md`: structure, tables, ledger, and standards
+- `docs/sign-in.md`: sign-in flow, sessions, and accepted gaps
+- `docs/audit-log.md`: audit event format, rules, and limits
 - `docs/adr/`: decisions. Add a new one to replace an old one
 - `docs/specs/`: the spec for the chunk in progress
