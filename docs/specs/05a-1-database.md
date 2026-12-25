@@ -28,6 +28,8 @@ Facts marked _(checked)_ were tried on PostgreSQL 18, or tried or read in the in
 
 Migration `20261224_0004_ledger.py`, revision `0004`. IDs are `bigint GENERATED ALWAYS AS IDENTITY`. Columns are not null unless marked. Check constraints follow the naming convention, for example `ck_entries_amount`.
 
+"Not blank" is `btrim(column, E'…') <> ''` with the 29 characters Python's `str.strip()` removes: the `BLANK_CHARACTERS` list that migrations `0002` and `0003` each define. With one argument, `btrim` strips only the ASCII space, so a name of non-breaking spaces would pass.
+
 Each table has a model in `finance.db`, imported in `finance/db/__init__.py` like the others.
 
 **`accounts`** · `runway_app`: `SELECT, INSERT`
@@ -36,7 +38,7 @@ Each table has a model in `finance.db`, imported in `finance/db/__init__.py` lik
 | ------------ | ----------- | --------------------------------------------------------------------------------------------------- |
 | `id`         | bigint, PK  |                                                                                                     |
 | `type`       | text        | One of `checking`, `savings`, `credit_card`, `cash`, `loan`, `expense`, `income`, `opening_balance` |
-| `name`       | text        | `btrim(name) <> ''`                                                                                 |
+| `name`       | text        | Not blank |
 | `currency`   | text        | `= 'USD'`                                                                                           |
 | `created_at` | timestamptz |                                                                                                     |
 
@@ -49,7 +51,7 @@ Each table has a model in `finance.db`, imported in `finance/db/__init__.py` lik
 | Column        | Type              | Rules                                                                |
 | ------------- | ----------------- | -------------------------------------------------------------------- |
 | `id`          | bigint, PK        |                                                                      |
-| `description` | text              | `btrim(description) <> ''`. Untrusted, never logged                  |
+| `description` | text              | Not blank. Untrusted, never logged |
 | `status`      | text              | `pending` or `posted`                                                |
 | `entry_count` | smallint          | `>= 2`                                                               |
 | `replaces_id` | bigint, null      | FK `transactions`, unique: a transaction has at most one replacement |

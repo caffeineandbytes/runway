@@ -57,6 +57,10 @@ Services take an open `Session` and never commit. The route commits. `now` and `
 | `create_account`        | `(session, *, name: str, account_type: AccountType, opening: OpeningBalance \| None, actor, now, correlation_id) -> AccountSummary` |
 | `list_balances`         | `(session, *, as_of: date) -> list[AccountBalance]`                                                                                 |
 
+`NewEntry` and `OpeningBalance` check their fields when created, even for a zero balance. They raise `TypeError` for an amount that isn't `Money`, and for a date that isn't exactly a `date`: a `datetime` is refused, as in `finance.core.dates`.
+
+Blank text is refused before it reaches the database, because PostgreSQL's error detail can quote the row. `insert_transaction` raises `ValueError` for a blank description, and `create_account` for a blank name. Neither message quotes the text.
+
 Amounts use the ledger's sign: money into an account is positive, and a credit card or loan with money owed has a negative balance.
 
 `create_account`:
@@ -111,11 +115,11 @@ Tests with a database are marked `db` and use `clean_ledger`, which empties the 
 
 **Core (`tests/core/test_ledger.py`)**
 
-- **1.** `check_entries` accepts a two-way and a three-way split. It refuses no entries, one entry, a sum off by a cent, a zero amount, and one cent past `MAX_AMOUNT`. No message contains an amount.
+- **1.** `check_entries` accepts a two-way and a three-way split. It refuses no entries, one entry, a sum off by a cent, a zero amount, and one cent past `MAX_AMOUNT`. No message contains an amount. `NewEntry` refuses a `datetime`.
 
 **Ledger (`tests/db/test_ledger.py`)**
 
-- **4.** `insert_transaction` refuses unbalanced entries before writing anything.
+- **4.** `insert_transaction` refuses unbalanced entries and a blank description before writing anything.
 - **5.** After several accounts with positive, negative, zero, and no opening balances, all entries sum to zero, and every transaction matches its `entry_count` and has exactly one `transactions`/`create` audit event. The check is a helper, `assert_ledger_is_sound(engine)`, that later chunks reuse. The event count catches a caller of `insert_transaction` that forgets `record_transaction_created`.
 
 **Accounts and idempotency (`tests/db/test_accounts.py`, `tests/db/test_idempotency.py`)**

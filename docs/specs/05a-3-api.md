@@ -88,7 +88,7 @@ Both routes are in `finance.api.accounts`, on the protected router.
 - `amount`: a strict integer within ±`MAX_AMOUNT`. `12.0`, `"12"`, and `true` are refused. The limit is for requests only: a balance in a response is a sum and can be larger.
 - `currency`: only `USD`; anything else answers 422. The request model can't use the `Currency` enum, because its test-only `XTS` would pass and then break the database check, a 500.
 - `date` and `as_of`: only the text `YYYY-MM-DD`, from 1970-01-01 to 2100-12-31. Both use one type, `CalendarDate`, whose `BeforeValidator` checks the text. Without it Pydantic takes `0`, `"86400"`, and `as_of=1766534400` as dates _(checked)_. The range catches a half-typed year such as 0024.
-- A future `date` is allowed.
+- A future `date` is allowed, although the form refuses one. The server runs in UTC, so today's date for a user ahead of UTC can look like tomorrow's. Only the browser knows the user's date.
 - Unknown fields are refused.
 
 **Errors:** as in the sign-in chunk, 401 `not_signed_in`, 403 `wrong_origin`, and 500 `internal_error`, plus:
