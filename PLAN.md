@@ -76,6 +76,7 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 - Build: the ledger tables, shaped for everything in 5b (a date on each entry, since a transfer can leave on Friday and arrive on Monday; pending vs posted; the link from a voided transaction to its replacement); checking, savings, credit card, cash, loan, and category accounts; a starter category list; opening balances; idempotency keys on every write except sign-in and sign-out; an accounts screen with balances; navigation that works on phone and desktop screens.
 - Done when: the service and the database both reject entries that don't sum to zero; all ledger entries together always sum to zero; an account added with an opening balance shows that balance; sending the same write twice saves it once.
+- Built in four PRs, each with its own spec, tests, and docs: database, core and services, API, UI. Each merges into the chunk's branch before the next starts. The branch merges into `main` once all four are in.
 
 **[ ] 5b. Transactions (M)**
 
