@@ -103,6 +103,7 @@ What follows from that:
 | Transaction added | `transactions` | `create` | null     | `description`, `status`, `replaces_id`, `voided_at`, `created_at`, `entries` |
 
 - `entries` is a list in ID order: `{"id", "account_id", "amount": {"amount", "currency"}, "entry_date"}`. Entries have no events of their own.
+- `created_at` and `voided_at` go through `finance.core.audit.snapshot_time`, so a time reads the same in every event.
 - An account with an opening balance writes both events, account first, with one `correlation_id`. The actor is `user` with the signed-in user's ID, and `reason` is null.
 - Idempotency keys are bookkeeping and aren't audited.
 - `finance.services.ledger` and `finance.services.accounts` must both import `record_event` by name, as `services/sessions.py` does. Test 14, in part 3, replaces it in one module only.
