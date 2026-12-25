@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { type ApiClient, createApiClient } from "./api/client";
 import { HomeScreen } from "./HomeScreen";
-import { getSession, UNREACHABLE } from "./session";
+import { getSession, PROBLEM_MESSAGES } from "./session";
 import { SignInScreen } from "./SignInScreen";
 
 type Screen = { name: "loading" } | { name: "sign-in"; error: string | null } | { name: "home" };
@@ -19,7 +19,8 @@ export function App({ client }: { client?: ApiClient }) {
       if (answer === "ok") {
         setScreen({ name: "home" });
       } else {
-        setScreen({ name: "sign-in", error: answer === "unreachable" ? UNREACHABLE : null });
+        const error = answer === "unauthorized" ? null : PROBLEM_MESSAGES[answer];
+        setScreen({ name: "sign-in", error });
       }
     });
     return () => {

@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, delete, not_, or_, select, update
 from sqlalchemy.orm import Session
 
-from finance.core.audit import Actor, ActorType, AuditAction, JsonValue
+from finance.core.audit import Actor, ActorType, AuditAction, JsonValue, snapshot_time
 from finance.db.audit import record_event
 from finance.db.sessions import SignInSession
 
@@ -144,4 +144,4 @@ def _user(user_id: int) -> Actor:
 
 def _snapshot(user_id: int, created_at: datetime) -> dict[str, JsonValue]:
     """What an audit event may hold about a session. Never the token or its hash."""
-    return {"user_id": user_id, "created_at": created_at.isoformat()}
+    return {"user_id": user_id, "created_at": snapshot_time(created_at)}
