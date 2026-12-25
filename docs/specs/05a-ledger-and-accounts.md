@@ -16,7 +16,9 @@ Four tables, two routes, an accounts screen, an add-account form, and navigation
 
 - Adding, changing, or voiding transactions, including a wrong opening balance (5b).
 - An endpoint or screen that lists categories (5b).
-- Renaming or archiving an account. No chunk has this yet; see open question 5.
+- Recording loan payments and interest (5b).
+- Loan rates, payment schedules, principal and interest calculation, and payoff dates (12b).
+- Renaming or archiving an account. Renaming is in 5b and archiving in 15 (open question 4).
 - A total across accounts. The plan doesn't ask for one.
 
 ## Decisions
@@ -40,12 +42,13 @@ Migration `20261224_0004_ledger.py`, revision `0004`. IDs are `bigint GENERATED 
 | Column | Type | Rules |
 |---|---|---|
 | `id` | bigint, PK | |
-| `type` | text | One of `checking`, `savings`, `credit_card`, `cash`, `expense`, `income`, `opening_balance` |
+| `type` | text | One of `checking`, `savings`, `credit_card`, `cash`, `loan`, `expense`, `income`, `opening_balance` |
 | `name` | text | `btrim(name) <> ''` |
 | `currency` | text | `= 'USD'` |
 | `created_at` | timestamptz | |
 
-- The first four types are **money accounts**. `expense` and `income` are **categories**.
+- The first five types are **money accounts**. `expense` and `income` are **categories**.
+- `loan` covers mortgages, home equity lines, car loans, and loans from a card issuer. Like a credit card, it has a negative balance while money is owed.
 - Unique index `uq_accounts_money_account_name` on `lower(name)`, for money accounts only. It also catches someone adding the same account twice by hand.
 - Unique index `uq_accounts_one_opening_balance` on `type` where `type = 'opening_balance'`, so there is at most one.
 
@@ -101,7 +104,7 @@ The migration inserts these with plain SQL and no audit events (open question 1)
 | Type | Names |
 |---|---|
 | `opening_balance` | Opening balances |
-| `expense` | Groceries, Restaurants, Household, Housing, Utilities, Transportation, Health, Insurance, Subscriptions, Shopping, Entertainment, Travel, Gifts and donations, Taxes, Fees and interest, Other |
+| `expense` | Housing, Loan interest, Groceries, Restaurants, Household, Utilities, Insurance, Transportation, Health, Pets, Personal care, Fitness, Subscriptions, Shopping, Entertainment, Travel, Gifts and donations, Taxes, Fees and card interest, Other |
 | `income` | Salary, Interest, Other income |
 
 The downgrade drops the triggers, function, and tables. Audit events stay.
@@ -111,6 +114,7 @@ The downgrade drops the triggers, function, and tables. Audit events stay.
 None of this is built now, and it needs no change to these tables.
 
 - **Database:** grant `UPDATE` on `transactions`, with a trigger that allows only `status` from `pending` to `posted` and `voided_at` from null to a time. Column-level grants aren't an option: `test_no_column_level_grants` forbids them.
+- **Loans:** a payment is a transfer from a bank account to the loan, so it isn't spending. Interest, and any escrow included in the payment, are separate transactions that raise the amount owed and count as spending. Escrow goes under the Housing category.
 - **Two tabs:** the unique `replaces_id` doesn't stop a stale tab from replacing a transaction that another tab posted or voided, or a replacement for one that was never voided. So every void, change, or posting first runs an `UPDATE` with `WHERE id = … AND voided_at IS NULL AND status = <the status the tab saw>`. Zero rows is a conflict, and nothing else is written.
 - **A key lost to a 401:** 5b must settle this. Say a save works but its answer is lost, the session ends, and the retry gets a 401. The sign-in screen replaces the form, so the user starts again with a new key. In 5a the unique account name catches the duplicate. A transaction has nothing like that.
 
@@ -123,7 +127,7 @@ Services take an open `Session` and never commit. The route commits. `now` and `
 | Name | What it is |
 |---|---|
 | `AccountType`, `TransactionStatus` | `StrEnum`s with the values above, in upper case: `AccountType.CREDIT_CARD` |
-| `MONEY_ACCOUNT_TYPES` | `frozenset` of the four money account types |
+| `MONEY_ACCOUNT_TYPES` | `frozenset` of the five money account types |
 | `MAX_AMOUNT` | `1_000_000_000_000` cents, or $10 billion |
 | `NewEntry(account_id: int, amount: Money, entry_date: date)` | Frozen, slotted dataclass |
 | `InvalidEntriesError(ValueError)` | The message says which rule failed, never an amount |
@@ -156,7 +160,7 @@ Services take an open `Session` and never commit. The route commits. `now` and `
 
 `list_balances`:
 
-- Returns money accounts only, zero balances included, ordered by type (checking, savings, cash, credit card), then `lower(name)`, then ID.
+- Returns money accounts only, zero balances included, ordered by type (checking, savings, cash, credit card, loan), then `lower(name)`, then ID.
 - A balance is the sum of entries dated on or before `as_of`, in transactions that aren't voided. **Pending counts; future-dated entries don't.**
 
 **`finance.services.idempotency`**
@@ -224,7 +228,7 @@ Both routes are in `finance.api.accounts`, on the protected router.
 **Validation:**
 
 - `name`: surrounding whitespace is stripped, then 1 to 100 characters, none in Unicode category Cc (control characters).
-- `type`: one of the four money account types.
+- `type`: one of the five money account types.
 - `amount`: a strict integer within ±`MAX_AMOUNT`. `12.0`, `"12"`, and `true` are refused. The limit is for requests only: a balance in a response is a sum and can be larger.
 - `currency`: only `USD`; anything else answers 422. The request model can't use the `Currency` enum, because its test-only `XTS` would pass and then break the database check, a 500.
 - `date` and `as_of`: only the text `YYYY-MM-DD`, from 1970-01-01 to 2100-12-31. Both use one type, `CalendarDate`, whose `BeforeValidator` checks the text. Without it Pydantic takes `0`, `"86400"`, and `as_of=1766534400` as dates *(checked)*. The range catches a half-typed year such as 0024.
@@ -247,7 +251,7 @@ A deploy that changes a request or response shape between a write and its retry 
 
 ## UI
 
-- **Routes:** `/accounts` and `/accounts/new`, using React Router's `BrowserRouter` (open question 4). `/` and any unknown address redirect to `/accounts`, replacing the history entry. `App` contains the router. Screen tests set the address with `window.history.replaceState`, then render `App` with a fake client.
+- **Routes:** `/accounts` and `/accounts/new`, using React Router's `BrowserRouter` (open question 3). `/` and any unknown address redirect to `/accounts`, replacing the history entry. `App` contains the router. Screen tests set the address with `window.history.replaceState`, then render `App` with a fake client.
 - **Serving them:** in `create_app`, `app.frontend` changes from `fallback=None` to `fallback="auto"`. Opening or reloading `/accounts/new` then gets `index.html`, and a missing script still gets 404 *(checked)*. Not `"index.html"`: if that file is missing, FastAPI's own error comes first and shows the folder's path, which an existing test forbids *(checked)*.
 - **Unknown `/api` paths** still answer 404 to the app's own requests. Typed into the address bar, they get the page, because the fallback goes by `Accept: text/html` *(checked)*. Accepted.
 - **Shell**, replacing `HomeScreen`: the name Runway, a `<nav aria-label="Main">` with an Accounts link, and Sign out. The nav is a bar at the bottom below 40rem and at the top above it. Signing out behaves as it does now.
@@ -258,15 +262,15 @@ A deploy that changes a request or response shape between a write and its retry 
 Heading "Accounts".
 
 - Asks for balances as of the browser's local date, each time the screen opens. Left open past midnight, it shows yesterday's until opened again. Accepted.
-- Lists each account's name and balance under Checking, Savings, Cash, and Credit cards. Empty groups are hidden.
+- Lists each account's name and balance under Checking, Savings, Cash, Credit cards, and Loans. Empty groups are hidden.
 - With no accounts: "No accounts yet". There is always an "Add account" link.
 
 | Account | Balance | Shown as |
 |---|---|---|
 | Checking, savings, cash | `123456` / `-5000` | `$1,234.56` / `-$50.00` |
-| Credit card | `-4000` / `1200` / `0` | `$40.00 owed` / `$12.00 in credit` / `$0.00` |
+| Credit card, loan | `-4000` / `1200` / `0` | `$40.00 owed` / `$12.00 in credit` / `$0.00` |
 
-`formatMoney` returns what `Intl.NumberFormat("en-US")` does, with an ASCII hyphen (U+002D) before the `$` *(checked)*. It knows nothing about account types. The screen passes it a card's amount without the sign, and adds "owed" or "in credit". JavaScript is exact to about 9 × 10¹⁵, so a balance is exact unless thousands of entries sit at the cap. Accepted.
+`formatMoney` returns what `Intl.NumberFormat("en-US")` does, with an ASCII hyphen (U+002D) before the `$` *(checked)*. It knows nothing about account types. The screen passes it a card's or loan's amount without the sign, and adds "owed" or "in credit". JavaScript is exact to about 9 × 10¹⁵, so a balance is exact unless thousands of entries sit at the cap. Accepted.
 
 ### Add-account form
 
@@ -275,12 +279,12 @@ Heading "Add account".
 | Field | Behavior |
 |---|---|
 | Account name | Required. `maxLength` 100, like the server |
-| Type | Checking (default), Savings, Credit card, Cash |
-| Balance, or **Amount owed** for a credit card | `inputmode="decimal"`. Never takes a minus sign |
-| Checkbox | Checking and savings: "Overdrawn". Credit card: "The card owes me money". Cash: none. Changing the type clears it |
+| Type | Checking (default), Savings, Credit card, Cash, Loan |
+| Balance, or **Amount owed** for a credit card or loan | `inputmode="decimal"`. Never takes a minus sign. Hint for a loan: "The principal balance, not the payoff amount". A payoff amount includes interest to date, which would then be counted twice |
+| Checkbox | Checking and savings: "Overdrawn". Credit card: "The card owes me money". Cash and loan: none. Changing the type clears it |
 | As of | Defaults to today and can't be later. Hint: "Your balance at the end of this day" |
 
-- **Signs:** the form sends a negative amount for a card, or for an overdrawn account, and a positive one when the card's box is ticked. A checkbox is needed because the iPhone's decimal keypad has no minus key.
+- **Signs:** the form sends a negative amount for a card or loan, or for an overdrawn account, and a positive one when the card's box is ticked. A checkbox is needed because the iPhone's decimal keypad has no minus key. The form can't enter an overpaid loan. Accepted.
 - **"End of this day" is the rule for later chunks:** transactions on or before that date are already in the opening balance.
 - **`parseAmount`** returns cents as a whole number, zero or more, or `null` if the text isn't an amount. It never uses floats and ignores surrounding spaces. `1234`, `1234.5`, `1,234.56`, and `$1,234.56` work. The empty string, `-5`, `.50`, `1234.`, `1,5`, `12,34.56`, `1.234`, and anything over `MAX_AMOUNT` return `null`.
 - **The form, not `parseAmount`, decides that empty means zero.** It checks for blank text first. Blank or zero sends `opening_balance: null`.
@@ -325,7 +329,7 @@ The expected grants in `test_roles.py` gain the four new tables. That proves the
 
 **Accounts and idempotency (`tests/db/test_accounts.py`, `tests/db/test_idempotency.py`)**
 
-6. Over HTTP, checking with `123456` and a card with `-4000` are listed with those balances. The day before the opening date, both show 0.
+6. Over HTTP, checking with `123456`, a card with `-4000`, and a loan with `-2500000` are listed in that order with those balances. The test adds them in the reverse order, so sorting by ID would fail. The day before the opening date, all three show 0.
 7. A pending transaction counts in a balance, and a voided one doesn't. The test adds both with `insert_transaction` and `record_transaction_created`, then sets `voided_at` on one as the owner. `assert_ledger_is_sound` still passes.
 8. In `tests/test_routes.py`, without a database: with `require_session` overridden, every write route except `signIn` and `signOut` answers 422 naming the `Idempotency-Key` header when it is missing.
 9. A map of sample requests covers every write route except those two, and a route missing from the map fails the test. Each sample is sent twice with one key. Both answers match, status included, and the second adds no rows to any table, `audit_events` included.
@@ -345,10 +349,10 @@ The expected grants in `test_roles.py` gain the four new tables. That proves the
 
 18. `parseAmount` and `formatMoney` handle the examples above, and `formatMoney` is exact for `MAX_AMOUNT`.
 19. `localToday` gives the local date late in the evening in a zone behind UTC.
-20. Entering 40 as a card's amount owed sends `-4000`. With "The card owes me money" ticked it sends `4000`. An overdrawn checking balance is negative. An empty or zero balance sends `opening_balance: null`.
+20. Entering 40 as a card's amount owed sends `-4000`. With "The card owes me money" ticked it sends `4000`. A loan's amount owed is sent as negative. An overdrawn checking balance is negative. An empty or zero balance sends `opening_balance: null`.
 21. A blank name, a bad amount, and an empty, pre-1970, or future date each show their message and send nothing. The date cases run with a balance and with a blank one.
 22. After a failed attempt, trying again sends the same key. `account_name_taken` shows its message and keeps the key. `idempotency_key_reused` shows its message, and the next attempt has a new key.
-23. The accounts screen shows the empty state, the card wording, and the sign-in screen after a 401. An unknown address shows the accounts screen.
+23. The accounts screen shows the empty state, the card and loan wording, and the sign-in screen after a 401. An unknown address shows the accounts screen.
 
 **End to end (Playwright)**
 
@@ -359,18 +363,15 @@ The expected grants in `test_roles.py` gain the four new tables. That proves the
 ## Docs to update
 
 - **`docs/adr/0012-ledger-enforced-at-commit.md`** (new, and in the ADR index): the check runs at commit because entries go in one at a time, so the sum is only right at the end; `entry_count` is there because without it a pair that sums to zero could be added to a committed transaction. Also status on the transaction, the link on the replacement, the Opening balances account, and the amount limit. It names marking a pending transaction as posted as the one exception to the rule in `CLAUDE.md` that a change means void and replace.
-- **`docs/architecture.md`:** an Idempotency section; under Ledger, the meaning of a balance, the opening-balance rule, and `as_of` from the browser; under Overview, that the server returns the page for the UI's own addresses; under Database roles, that `UPDATE` is granted by the first chunk that needs it; under Standards, the new audit exceptions.
-- **`CLAUDE.md`:** the audit rule's exceptions gain idempotency keys and rows a migration seeds. August approves this wording along with open question 1.
-- **`PLAN.md`:** tick 5a, and add whatever open question 5 settles. Add two things to 5b, in full, because this file will be gone:
-  - Every void, change, or posting first runs an `UPDATE` that matches only if the transaction isn't voided and still has the status the tab saw. Zero rows is a conflict, and nothing else is written. The unique `replaces_id` alone doesn't catch a stale tab.
-  - 5b must settle what happens to an idempotency key when a 401 interrupts a save. The save may have worked, but the sign-in screen replaces the form, so the user starts again with a new key and could save the transaction twice.
+- **`docs/architecture.md`:** an Idempotency section; under Ledger, the meaning of a balance, the opening-balance rule, that a loan works like a credit card (negative while money is owed), and `as_of` from the browser; under Overview, that the server returns the page for the UI's own addresses; under Database roles, that `UPDATE` is granted by the first chunk that needs it; under Standards, the new audit exceptions.
+- **`CLAUDE.md`:** the audit rule's exceptions gain idempotency keys and rows a migration seeds. August approves this wording along with open question 1. The sign rule gains loans: "A credit card or loan with money owed has a negative balance." August approves this wording along with the spec.
+- **`PLAN.md`:** tick 5a. The notes for later chunks (5b, 10, 12b, 13, and 15) are already there.
 
 ## Open questions
 
-The spec assumes each recommendation.
+All settled on 2026-12-24: August agreed to each recommendation.
 
 1. **May the migration seed categories without audit events?** Recommended: yes. The migration is itself the record, and a later change logs the full `before`. It adds an exception to a CLAUDE.md rule. The alternative is a `make seed` command that goes through a service: fully audited, but a setup step that can be forgotten.
-2. **Is the starter category list right?** Recommended: as listed. Until chunk 15, adding a category takes a migration, so anything you will want when real data starts in chunk 6 should go in now.
-3. **Should the balance include pending transactions?** Recommended: yes, because that money is already spoken for. It can then differ from the bank's posted balance, which chunk 8 has to allow for. Nothing in 5a creates a pending transaction, so changing this later is cheap.
-4. **Add React Router?** Recommended: yes, with plain addresses such as `/accounts`. 5b needs a page for each account. The server needs one changed argument, and the existing `test_routes.py` passes with it *(checked)*. It is a question because it adds a dependency. The alternative is a small router of our own.
-5. **Where do renaming and archiving accounts go?** Recommended: renaming in 5b, archiving in 15 beside categories. Otherwise a typo in an account's name can't be fixed in the app once real data is in.
+2. **Should the balance include pending transactions?** Recommended: yes, because that money is already spoken for. It can then differ from the bank's posted balance, which chunk 8 has to allow for. Nothing in 5a creates a pending transaction, so changing this later is cheap.
+3. **Add React Router?** Recommended: yes, with plain addresses such as `/accounts`. 5b needs a page for each account. The server needs one changed argument, and the existing `test_routes.py` passes with it *(checked)*. It is a question because it adds a dependency. The alternative is a small router of our own.
+4. **Where do renaming and archiving accounts go?** Recommended: renaming in 5b, archiving in 15 beside categories. Otherwise a typo in an account's name can't be fixed in the app once real data is in.
