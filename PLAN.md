@@ -1,6 +1,6 @@
 # Build plan
 
-The app is built in 24 chunks. Each one is a branch, a few Claude Code sessions at most, and a merge. Every phase ends with something that works.
+The app is built in 25 chunks. Each one is a branch, a few Claude Code sessions at most, and a merge. Every phase ends with something that works.
 
 Related: [architecture](docs/architecture.md) · [decisions](docs/adr/) · [rules for Claude Code](CLAUDE.md)
 
@@ -21,7 +21,7 @@ Once a chunk ships, delete its spec. Git keeps the history, and anything worth k
 - Cheap to change at any time: screens, charts, receipt provider, import formats, doing receipts (phase 5) before projections (phases 3 and 4).
 - Expensive once real data exists: money representation, ledger shape, audit log. Settle these in chunks 2, 3, and 5a.
 
-**Closest review:** the diffs for chunks 2, 3, 5a, 5b, 9, 10, 13, and 18 get a line-by-line human read. Mistakes there produce wrong numbers without any error.
+**Closest review:** the diffs for chunks 2, 3, 5a, 5b, 9, 10, 12b, 13, and 18 get a line-by-line human read. Mistakes there produce wrong numbers without any error.
 
 ## Chunks
 
@@ -74,13 +74,19 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 **[ ] 5a. Ledger and accounts (M)**
 
-- Build: the ledger tables, shaped for everything in 5b (a date on each entry, since a transfer can leave on Friday and arrive on Monday; pending vs posted; the link from a voided transaction to its replacement); checking, savings, credit card, cash, and category accounts; a starter category list; opening balances; idempotency keys on every write except sign-in and sign-out; an accounts screen with balances; navigation that works on phone and desktop screens.
+- Build: the ledger tables, shaped for everything in 5b (a date on each entry, since a transfer can leave on Friday and arrive on Monday; pending vs posted; the link from a voided transaction to its replacement); checking, savings, credit card, cash, loan, and category accounts; a starter category list; opening balances; idempotency keys on every write except sign-in and sign-out; an accounts screen with balances; navigation that works on phone and desktop screens.
 - Done when: the service and the database both reject entries that don't sum to zero; all ledger entries together always sum to zero; an account added with an opening balance shows that balance; sending the same write twice saves it once.
+- Built in four PRs, each with its own spec, tests, and docs: database, core and services, API, UI. Each merges into the chunk's branch before the next starts. The branch merges into `main` once all four are in.
 
 **[ ] 5b. Transactions (M)**
 
-- Build: add, change, and void transactions; transfers and card payments; marking a pending transaction as posted; a transaction list for each account; a history panel on each transaction.
-- Done when: transfers and card payments never count as spending; changing a transaction voids it and adds a linked replacement in one step, and the history shows both; two tabs changing one transaction produce a conflict instead of a lost update; the 5a ledger checks still pass after every kind of change.
+- Build: rename an account; add, change, and void transactions; transfers, card payments, and loan payments; marking a pending transaction as posted; a transaction list for each account; a history panel on each transaction.
+- Loans: a payment is a transfer to the loan. Interest, and any escrow included in the payment, are separate transactions that raise the amount owed and count as spending. Escrow goes under Housing.
+- Database: grant `UPDATE` on `transactions`, with a trigger that allows only `status` from `pending` to `posted` and `voided_at` from null to a time. Column-level grants aren't an option, because `test_no_column_level_grants` forbids them.
+- Two tabs: every void, change, or posting first runs an `UPDATE` that matches only if the transaction isn't voided and still has the status the tab saw. Zero rows is a conflict, and nothing else is written. The unique `replaces_id` alone doesn't catch a stale tab.
+- Shared code: one helper builds the idempotency request from the body and path parameters, and one function adds a transaction together with its audit event, so no caller can forget either.
+- Settle in the spec: what happens to an idempotency key when a 401 interrupts a save. The save may have worked, but the sign-in screen replaces the form, so the user starts again with a new key and could save the transaction twice.
+- Done when: transfers, card payments, and loan payments never count as spending, but loan interest and escrow do; after a payment, its interest, and its escrow, the amount owed falls by the principal only; changing a transaction voids it and adds a linked replacement in one step, and the history shows both; two tabs changing one transaction produce a conflict instead of a lost update; the 5a ledger checks still pass after every kind of change.
 
 **[ ] 6. Private deployment and backups (M)**
 
@@ -109,6 +115,7 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 **[ ] 10. Projection engine (M)**
 
 - Build, in `core`: `project(accounts, schedule, as_of, end_date)` returning daily balances per account and, for each movement, the item that caused it. Each scheduled item moves money from one account to another, like the ledger. Include transfers and card payments. Report the lowest balance, its date, and the first day below a chosen threshold.
+- Watch for: loan interest (chunk 12b) depends on the balance that day, so don't assume every amount is known before the projection runs.
 - Done when: ending balance always equals opening balance plus all movements; a transfer changes the total only while it is in transit; results don't depend on input order; a hand-checked three-month example matches to the cent.
 
 **[ ] 11. Projection screen (M)**
@@ -122,11 +129,17 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 - Build: suggest matches by account, amount tolerance, and date window, for the user to confirm. Unmatched past items show as overdue and stay in the projection as due today until matched or skipped. Detect likely recurring items from history and offer to add them.
 - Done when: a paycheck arriving two days early is counted once, never twice or zero times.
 
+**[ ] 12b. Loans (M)**
+
+- Build: loan terms (rate, rate changes from a given date, payment amount and schedule, any escrow included in the payment); interest calculated in `core`; the principal and interest in each payment; payoff date and total interest left; projections that include interest and stop payments once a loan is paid off.
+- Watch for: lenders calculate interest differently (monthly or daily) and round differently. Settle which methods to support in the spec.
+- Done when: a hand-checked payoff schedule, for a payment that includes escrow, matches to the cent, including the smaller last payment; a rate change leaves everything before its date unchanged; an extra payment lowers the total interest and never moves the payoff date later, and a large enough one moves it earlier; a loan whose payment never pays it off says so instead of giving a date; a projection past the payoff date shows no further payments, and its loan balance matches the payoff schedule.
+
 ### Phase 4: Plans
 
 **[ ] 13. Plans (M)**
 
-- Build: named plans holding ordered changes (add, remove, or modify an item, or add a one-time amount), applied to the baseline by a pure function.
+- Build: named plans holding ordered changes (add, remove, or modify an item, or add a one-time amount, including extra loan payments), applied to the baseline by a pure function.
 - Done when: an empty plan equals the baseline exactly; baseline edits flow into plans; a plan change pointing at a removed item shows a conflict instead of vanishing.
 
 **[ ] 14. Compare and save (M)**
@@ -138,8 +151,8 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 **[ ] 15. Categories and splits (S)**
 
-- Build: manage the category list (two levels, archive instead of delete), split a transaction across categories, recategorize in bulk, spending by category.
-- Done when: archived categories keep their history, and category totals match the bank account totals for any date range.
+- Build: manage the category list (two levels, archive instead of delete), archive accounts, split a transaction across categories, recategorize in bulk, spending by category.
+- Done when: archived categories keep their history, and category totals match the totals of all money accounts, loans included and opening balances left out, for any date range.
 
 **[ ] 16. Capture and storage (M)**
 
