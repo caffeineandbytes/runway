@@ -25,7 +25,7 @@ Available once chunk 1 of PLAN.md is done.
 - finance.core imports no I/O, clock, or framework. Pass `as_of` in as an argument.
 - Every write goes through a service that writes its audit event in the same database
   transaction. Exceptions: a session's last-used time and deleting expired sessions, which
-  are bookkeeping.
+  are bookkeeping, and rows a migration seeds, where the migration is the record.
 - Never hard-delete financial records. Void them with a reason. Never write to a closed
   period.
 - Validate all external input with Pydantic at the boundary: requests, files, model output.

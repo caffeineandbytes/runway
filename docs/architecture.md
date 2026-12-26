@@ -103,7 +103,7 @@ One user, one password, and a session in PostgreSQL for each signed-in device. E
 | `runway_owner` | Alembic, test setup | Owns the database, the `public` schema, and every table. Not a superuser |
 | `runway_app` | API, worker, `set-password`, `verify-audit` | Only what each migration grants it |
 
-- **Grants:** insert-only tables get `SELECT, INSERT`. Other financial tables also get `UPDATE`, never `DELETE`. Tables whose rows really expire, such as sessions, get `DELETE` in their own migration, with a comment saying why.
+- **Grants:** insert-only tables get `SELECT, INSERT`. Other financial tables also get `UPDATE`, granted by the first migration that needs it, and never `DELETE`. Tables whose rows really expire, such as sessions, get `DELETE` in their own migration, with a comment saying why.
 - **No default privileges.** A table someone forgets to grant fails loudly, instead of the app quietly getting access to every new table.
 - **Role guard:** settings reject a `DATABASE_URL` that isn't `runway_app`, and a `MIGRATION_DATABASE_URL` that isn't `runway_owner`.
 - **Tests** run against a separate database, `runway_test`, and stop if the database name doesn't end in `_test`.
@@ -131,7 +131,7 @@ Each row of `audit_events` records one change, written in the same database tran
 | Clean | Logic in `core`, thin UI, one spec per chunk, a short decision record for anything hard to reverse |
 | Maintainable | External services behind interfaces with fakes; no abstraction until there are two real uses |
 | Secure | Least-privilege database role, secrets outside the repo, no bank passwords or full account numbers stored |
-| Auditable | No write without an event, except a session's last-used time and deleting expired sessions, which are bookkeeping; every figure links to its source; posted entries are insert-only; model output stored separately from what was approved |
+| Auditable | No write without an event, except a session's last-used time and deleting expired sessions, which are bookkeeping, and rows a migration seeds, where the migration is the record; every figure links to its source; posted entries are insert-only; model output stored separately from what was approved |
 | Performant | Five-year projection of four plans under 200 ms; ledger pages under 300 ms with 100,000 transactions; uploads return at once while extraction runs in the background. Measure before adding caches |
 
 ## Receipt privacy
