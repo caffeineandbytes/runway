@@ -85,8 +85,8 @@ def _test_database_only(app_engine: Engine, owner_engine: Engine) -> None:
 def test_support(owner_engine: Engine) -> None:
     """A table for tests that need a change to go with an audit event.
 
-    No financial table exists yet, and the app role can't create one. This schema lives
-    only in the test database; it isn't a migration.
+    It is kept separate from the real tables, and the app role can't create it. This
+    schema lives only in the test database; it isn't a migration.
     """
     with owner_engine.begin() as connection:
         connection.execute(text("CREATE SCHEMA IF NOT EXISTS test_support"))
@@ -126,6 +126,24 @@ def clean_sign_in(owner_engine: Engine) -> None:
         # A test that failed with a transaction still open would otherwise hang the run.
         connection.execute(text("SET LOCAL lock_timeout = '5s'"))
         connection.execute(text("TRUNCATE users, sessions, audit_events"))
+
+
+@pytest.fixture
+def clean_ledger(owner_engine: Engine) -> None:
+    """Empties the ledger and idempotency keys, and removes money accounts, before a test.
+
+    Only the owner can. The accounts the migration adds stay.
+    """
+    with owner_engine.begin() as connection:
+        # A test that failed with a transaction still open would otherwise hang the run.
+        connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+        connection.execute(text("TRUNCATE entries, transactions, idempotency_keys"))
+        connection.execute(
+            text(
+                "DELETE FROM accounts"
+                " WHERE type IN ('checking', 'savings', 'credit_card', 'cash', 'loan')"
+            )
+        )
 
 
 @pytest.fixture
