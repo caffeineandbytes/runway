@@ -1,15 +1,22 @@
 """The accounts a newly migrated database starts with, and finance.services.accounts."""
 
 import traceback
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from finance.core.ledger import AccountType, NewEntry, TransactionStatus
-from finance.services.accounts import AccountBalance, AccountNameTakenError, list_balances
+from finance.core.ledger import MAX_AMOUNT, AccountType, NewEntry, TransactionStatus
+from finance.core.money import Currency, Money
+from finance.services.accounts import (
+    AccountBalance,
+    AccountNameTakenError,
+    OpeningBalance,
+    create_account,
+    list_balances,
+)
 from finance.services.ledger import insert_transaction, record_transaction_created
 
 from .audit_support import chain_problems
@@ -103,6 +110,32 @@ def test_bad_account_is_refused_before_writing(
         assert [count_rows(session, table) for table in tables] == before
 
 
+@pytest.mark.parametrize(
+    "balance",
+    [
+        pytest.param(Money(987654, Currency.XTS), id="not USD"),
+        pytest.param(usd(MAX_AMOUNT + 1), id="a cent past the limit"),
+    ],
+)
+def test_bad_opening_balance_is_refused_before_adding_the_account(
+    app_sessions: sessionmaker[Session], balance: Money
+) -> None:
+    with app_sessions() as session:
+        before = count_rows(session, "accounts")
+        with pytest.raises(ValueError) as caught:  # noqa: PT011 - the message is free to change
+            create_account(
+                session,
+                name="Test Checking",
+                account_type=AccountType.CHECKING,
+                opening=OpeningBalance(balance, OPENED_ON),
+                actor=TEST_USER,
+                now=NOW,
+                correlation_id=uuid4(),
+            )
+        assert str(balance.amount) not in str(caught.value)
+        assert count_rows(session, "accounts") == before
+
+
 # Balances
 
 
@@ -181,6 +214,11 @@ def test_balances_list_unused_accounts_and_leave_out_future_entries(
         AccountBalance(only_future, usd(0)),
         AccountBalance(no_entries, usd(0)),
     ]
+
+
+def test_balances_refuse_a_datetime(app_sessions: sessionmaker[Session]) -> None:
+    with app_sessions() as session, pytest.raises(TypeError):
+        list_balances(session, as_of=datetime(2026, 12, 24, 8, 30))  # noqa: DTZ001
 
 
 # Audit events

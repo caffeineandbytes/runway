@@ -82,6 +82,10 @@ Every transaction has two or more entries that add up to zero. Categories are ac
 
 Spending is the total of entries in expense categories, so transfers and card payments can't be counted as spending. The UI shows income as a positive number and never mentions debits or credits.
 
+- **Balance:** the sum of an account's entries dated on or before a given day, leaving out voided transactions. Pending transactions count, because that money is already spoken for, so a balance can differ from the bank's posted one. Entries with a later date don't count.
+- **Credit cards and loans:** the balance is negative while money is owed.
+- **Opening balance:** the balance at the end of its day, so transactions on or before that date are already in it. It is stored as a transaction between the account and Opening Balances, an account that is neither income nor an expense, so it never counts as spending. A zero opening balance adds no transaction.
+
 ## Design rules
 
 1. **Balances are calculated, not stored.** A balance is the sum of an account's entries. What the bank reports is saved separately as a snapshot and used as a check.
@@ -90,6 +94,18 @@ Spending is the total of entries in expense categories, so transfers and card pa
 4. **A receipt explains a transaction; it is not a second one.** It splits an existing transaction across categories. Only cash receipts create one.
 5. **A plan is a list of changes on top of the baseline, not a copy.** When rent changes, every plan picks it up.
 6. **Projection is a pure function.** Same inputs and engine version, same output. That makes saved projections reproducible.
+
+## Idempotency
+
+A client sends a key with each write except sign-in and sign-out, where repeating does no harm, so that sending it again can't save it twice. `run_once` in `finance.services.idempotency` handles this:
+
+- **First time:** it saves the key, does the write, and stores the response with the key, all in one database transaction.
+- **Same key, same request:** it returns the stored response and writes nothing. If the first request is still running, the second waits for it.
+- **Same key, different request:** it is refused. The operation and a SHA-256 hash of the request are compared, and the request includes any path parameters.
+- **Failed write:** it stores nothing, because the key rolls back with the change. The key can be used again, even with a corrected request.
+- **Lock order:** the key first, then all ledger rows, then the audit log.
+
+Keys are kept for good.
 
 ## Sign-in
 
@@ -131,7 +147,7 @@ Each row of `audit_events` records one change, written in the same database tran
 | Clean | Logic in `core`, thin UI, one spec per chunk, a short decision record for anything hard to reverse |
 | Maintainable | External services behind interfaces with fakes; no abstraction until there are two real uses |
 | Secure | Least-privilege database role, secrets outside the repo, no bank passwords or full account numbers stored |
-| Auditable | No write without an event, except a session's last-used time and deleting expired sessions, which are bookkeeping, and rows a migration seeds, where the migration is the record; every figure links to its source; posted entries are insert-only; model output stored separately from what was approved |
+| Auditable | No write without an event, except a session's last-used time, deleting expired sessions, and idempotency keys, which are bookkeeping, and rows a migration seeds, where the migration is the record; every figure links to its source; posted entries are insert-only; model output stored separately from what was approved |
 | Performant | Five-year projection of four plans under 200 ms; ledger pages under 300 ms with 100,000 transactions; uploads return at once while extraction runs in the background. Measure before adding caches |
 
 ## Receipt privacy

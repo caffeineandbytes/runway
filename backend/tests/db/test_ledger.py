@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from finance.core.ledger import AccountType, NewEntry, TransactionStatus
+from finance.core.money import Currency, Money
 from finance.services import ledger as ledger_service
 
 from .ledger_support import add_account, assert_ledger_is_sound, count_rows, usd
@@ -150,6 +151,26 @@ def test_service_refuses_a_bad_transaction_before_writing(
         session.commit()
         assert count_rows(session, "transactions") == 0
         assert count_rows(session, "entries") == 0
+
+
+def test_service_refuses_another_currency_without_quoting_an_amount(
+    app_sessions: sessionmaker[Session], account_ids: tuple[int, int]
+) -> None:
+    first, second = account_ids
+    with app_sessions() as session:
+        with pytest.raises(ValueError) as caught:  # noqa: PT011 - the message is free to change
+            ledger_service.insert_transaction(
+                session,
+                description="Test transaction",
+                status=TransactionStatus.POSTED,
+                entries=[
+                    NewEntry(first, Money(-987654, Currency.XTS), ENTRY_DATE),
+                    NewEntry(second, Money(987654, Currency.XTS), ENTRY_DATE),
+                ],
+                now=CREATED_AT,
+            )
+        assert "987654" not in str(caught.value)
+        assert count_rows(session, "transactions") == 0
 
 
 @pytest.mark.usefixtures("clean_audit_log")
