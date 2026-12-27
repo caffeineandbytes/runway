@@ -114,6 +114,7 @@ def test_bad_account_is_refused_before_writing(
     "balance",
     [
         pytest.param(Money(987654, Currency.XTS), id="not USD"),
+        pytest.param(Money(0, Currency.XTS), id="zero, not USD"),
         pytest.param(usd(MAX_AMOUNT + 1), id="a cent past the limit"),
     ],
 )

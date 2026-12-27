@@ -23,6 +23,7 @@ def save(
     writes: list[str],
     *,
     operation: str = "createAccount",
+    request: str = '{"name": "Test Checking"}',
 ) -> str:
     """One request. If it does the write, it adds its response to writes."""
 
@@ -34,7 +35,7 @@ def save(
         session,
         key=key,
         operation=operation,
-        request='{"name": "Test Checking"}',
+        request=request,
         now=NOW,
         write=write,
     )
@@ -83,13 +84,20 @@ def test_duplicate_does_the_write_if_the_first_rolls_back(
     assert writes == ["from the first", "from the second"]
 
 
-def test_key_reused_for_another_operation_is_refused(
-    app_sessions: sessionmaker[Session],
+@pytest.mark.parametrize(
+    ("operation", "request_json"),
+    [
+        pytest.param("createTransaction", '{"name": "Test Checking"}', id="another operation"),
+        pytest.param("createAccount", '{"name": "Test Savings"}', id="another request"),
+    ],
+)
+def test_key_reused_for_something_else_is_refused(
+    app_sessions: sessionmaker[Session], operation: str, request_json: str
 ) -> None:
     key = uuid4()
     writes: list[str] = []
     with app_sessions.begin() as session:
         save(session, key, "from the first", writes)
     with app_sessions() as session, pytest.raises(IdempotencyKeyReusedError):
-        save(session, key, "from the second", writes, operation="createTransaction")
+        save(session, key, "from the second", writes, operation=operation, request=request_json)
     assert writes == ["from the first"]

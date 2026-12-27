@@ -80,12 +80,12 @@ def create_account(  # noqa: PLR0913 - every argument is required, by design
     # Checked here because PostgreSQL's error for a rejected row quotes the whole row.
     if not name.strip():
         raise ValueError("an account needs a name")
-    if opening is not None and opening.balance.amount == 0:
-        opening = None  # A zero balance adds no transaction.
     if opening is not None:
         # Checked before the account goes in, so a refusal leaves nothing behind.
         require_usd(opening.balance)
         check_limit(opening.balance)
+        if opening.balance.amount == 0:
+            opening = None  # A zero balance adds no transaction.
 
     # Every row goes in before the first event, because writing an event locks the audit
     # log, and the ledger is always locked before it.
