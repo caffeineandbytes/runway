@@ -16,7 +16,7 @@ Available once chunk 1 of PLAN.md is done.
 - Money is integer minor units plus currency, via the Money type. Never floats. The API
   sends cents as integers; only the UI formats them.
 - Double-entry: a transaction's entries always sum to zero. Money into an account is
-  positive. A credit card with money owed has a negative balance.
+  positive. A credit card or loan with money owed has a negative balance.
 - Entries and bank_lines are insert-only. To change a transaction, void it and insert a
   linked replacement in one database transaction.
 - Every write endpoint takes an idempotency key, so a retry can't save twice. Exceptions:
@@ -24,8 +24,9 @@ Available once chunk 1 of PLAN.md is done.
 - Financial dates are calendar dates (`datetime.date`), not timestamps. Audit times are UTC.
 - finance.core imports no I/O, clock, or framework. Pass `as_of` in as an argument.
 - Every write goes through a service that writes its audit event in the same database
-  transaction. Exceptions: a session's last-used time and deleting expired sessions, which
-  are bookkeeping, and rows a migration seeds, where the migration is the record.
+  transaction. Exceptions: a session's last-used time, deleting expired sessions, and
+  idempotency keys, which are bookkeeping, and rows a migration seeds, where the migration
+  is the record.
 - Never hard-delete financial records. Void them with a reason. Never write to a closed
   period.
 - Validate all external input with Pydantic at the boundary: requests, files, model output.

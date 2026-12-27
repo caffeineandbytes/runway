@@ -1,20 +1,26 @@
-"""The database's own check that a transaction's entries are complete and sum to zero.
-
-Raw SQL as the app role, so nothing but the database can reject these rows.
-"""
+"""The database's own balance check, and the service that adds transactions."""
 
 from datetime import UTC, date, datetime
 
 import pytest
 from psycopg import errors
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
+
+from finance.core.ledger import AccountType, NewEntry, TransactionStatus
+from finance.core.money import Currency, Money
+from finance.services import ledger as ledger_service
+
+from .ledger_support import add_account, assert_ledger_is_sound, count_rows, usd
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("clean_ledger")]
 
 CREATED_AT = datetime(2026, 12, 24, 8, 30, tzinfo=UTC)
 ENTRY_DATE = date(2026, 12, 24)
+
+
+# The database's check. Raw SQL as the app role, so nothing else can reject these rows.
 
 
 @pytest.fixture
@@ -110,3 +116,83 @@ def test_balanced_pair_cannot_be_added_to_a_committed_transaction(
         insert_entry(session, transaction_id, first, 300)
         insert_entry(session, transaction_id, second, -300)
         assert_commit_fails_the_balance_check(session)
+
+
+# The service
+
+
+@pytest.mark.parametrize(
+    ("description", "amounts"),
+    [
+        pytest.param("Test transaction", (-1250, 1249), id="unbalanced entries"),
+        pytest.param(" \t", (-1250, 1250), id="blank description"),
+    ],
+)
+def test_service_refuses_a_bad_transaction_before_writing(
+    app_sessions: sessionmaker[Session],
+    account_ids: tuple[int, int],
+    description: str,
+    amounts: tuple[int, int],
+) -> None:
+    entries = [
+        NewEntry(account_id, usd(amount), ENTRY_DATE)
+        for account_id, amount in zip(account_ids, amounts, strict=True)
+    ]
+    with app_sessions() as session:
+        with pytest.raises(ValueError):  # noqa: PT011 - the message is free to change
+            ledger_service.insert_transaction(
+                session,
+                description=description,
+                status=TransactionStatus.POSTED,
+                entries=entries,
+                now=CREATED_AT,
+            )
+        # Runs the deferred balance check on any rows left behind.
+        session.commit()
+        assert count_rows(session, "transactions") == 0
+        assert count_rows(session, "entries") == 0
+
+
+def test_service_refuses_another_currency_without_quoting_an_amount(
+    app_sessions: sessionmaker[Session], account_ids: tuple[int, int]
+) -> None:
+    first, second = account_ids
+    with app_sessions() as session:
+        with pytest.raises(ValueError) as caught:  # noqa: PT011 - the message is free to change
+            ledger_service.insert_transaction(
+                session,
+                description="Test transaction",
+                status=TransactionStatus.POSTED,
+                entries=[
+                    NewEntry(first, Money(-987654, Currency.XTS), ENTRY_DATE),
+                    NewEntry(second, Money(987654, Currency.XTS), ENTRY_DATE),
+                ],
+                now=CREATED_AT,
+            )
+        assert "987654" not in str(caught.value)
+        assert count_rows(session, "transactions") == 0
+
+
+@pytest.mark.usefixtures("clean_audit_log")
+def test_ledger_is_sound_after_adding_accounts(
+    app_sessions: sessionmaker[Session], app_engine: Engine
+) -> None:
+    with app_sessions.begin() as session:
+        accounts = [
+            add_account(session, "Test Checking", opening_cents=250_000),
+            add_account(session, "Test Card", AccountType.CREDIT_CARD, opening_cents=-48_019),
+            add_account(session, "Test Savings", AccountType.SAVINGS, opening_cents=0),
+            add_account(session, "Test Cash", AccountType.CASH),
+        ]
+    with app_sessions() as session:
+        # Only a non-zero opening balance adds a transaction.
+        assert count_rows(session, "transactions") == 2
+        audited = session.execute(
+            text(
+                "SELECT record_id FROM audit_events"
+                " WHERE record_type = 'accounts' AND action = 'create'"
+            )
+        ).scalars()
+        # Sorted lists rather than sets, so an account with two events fails.
+        assert sorted(audited) == sorted(str(account.id) for account in accounts)
+    assert_ledger_is_sound(app_engine)
