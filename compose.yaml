@@ -2,6 +2,9 @@
 services:
   db:
     image: postgres:18
+    # Without terse, the server log quotes the whole row when a constraint refuses it,
+    # amounts and descriptions included.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: runway
       POSTGRES_PASSWORD: runway
