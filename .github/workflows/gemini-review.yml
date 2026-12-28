@@ -2,13 +2,9 @@ name: 'Gemini PR Review'
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, ready_for_review]
   issue_comment:
     types: [created]
-
-concurrency:
-  group: 'gemini-review-${{ github.event.pull_request.number || github.event.issue.number }}'
-  cancel-in-progress: true
 
 defaults:
   run:
@@ -19,44 +15,40 @@ jobs:
     if: >-
       (github.event_name == 'pull_request' &&
        !github.event.pull_request.draft &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
        github.actor != 'dependabot[bot]') ||
       (github.event_name == 'issue_comment' &&
        github.event.issue.pull_request &&
        github.event.comment.author_association == 'OWNER' &&
        contains(github.event.comment.body, '@gemini-cli /review'))
+    concurrency:
+      group: 'gemini-review-${{ github.event.pull_request.number || github.event.issue.number }}'
+      cancel-in-progress: true
     runs-on: 'ubuntu-latest'
     timeout-minutes: 7
     permissions:
       contents: 'read'
-      issues: 'write'
       pull-requests: 'write'
     steps:
-      - name: 'Checkout repository'
+      - name: 'Checkout base branch'
         uses: 'actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8' # v6
         with:
+          ref: '${{ github.event.pull_request.base.ref || github.ref_name }}'
           persist-credentials: 'false'
 
-      - name: 'Prepare prompt context'
-        run: |-
-          mkdir -p .gemini
-          jq -n \
-            --arg repo "${REPOSITORY}" \
-            --arg pr "${PULL_REQUEST_NUMBER}" \
-            --arg context "${ADDITIONAL_CONTEXT}" \
-            '{repository: $repo, pull_request_number: $pr, additional_context: $context}' > .gemini/context.json
-        env:
-          REPOSITORY: '${{ github.repository }}'
-          PULL_REQUEST_NUMBER: '${{ github.event.pull_request.number || github.event.issue.number }}'
-          ADDITIONAL_CONTEXT: 'Enforce the invariants in CLAUDE.md and docs/architecture.md: strict Money/date types, double-entry zero-sum ledger, least-privilege DB roles, audit-event atomicity, and never leaking row data/amounts in error messages.'
+      - name: 'Record start time'
+        id: 'start'
+        run: 'echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"'
 
       - name: 'Run Gemini pull request review'
-        uses: 'google-github-actions/run-gemini-cli@v0'
+        uses: 'google-github-actions/run-gemini-cli@9cf9fde495d46c76c738de06b5dcbc322260e65b'
         env:
           GEMINI_CLI_TRUST_WORKSPACE: 'true'
           GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
           GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
         with:
           gemini_api_key: '${{ secrets.GEMINI_API_KEY }}'
+          gemini_cli_version: '0.74.1'
           workflow_name: 'gemini-review'
           github_pr_number: '${{ github.event.pull_request.number || github.event.issue.number }}'
           settings: |-
@@ -86,11 +78,32 @@ jobs:
                 }
               },
               "tools": {
-                "core": []
+                "core": [
+                  "read_file",
+                  "mcp_github_pull_request_read",
+                  "mcp_github_pull_request_review_write",
+                  "mcp_github_add_comment_to_pending_review"
+                ]
               }
             }
-          extensions: |
-            [
-              "https://github.com/gemini-cli-extensions/code-review"
-            ]
-          prompt: '/pr-code-review'
+          prompt: |-
+            Review pull request #${{ github.event.pull_request.number || github.event.issue.number }} in ${{ github.repository }}.
+
+            1. Read `CLAUDE.md` and `docs/architecture.md` with `read_file` to load the repository's invariants (strict Money/date types, double-entry zero-sum ledger, least-privilege DB roles, audit-event atomicity, and never leaking row data/amounts in error messages).
+            2. Inspect the PR metadata, changed files, and diff using `pull_request_read`.
+            3. Create a pending review with `pull_request_review_write` (`method: "create"`), add concise inline comments with `add_comment_to_pending_review` for any bugs, invariant violations, security issues, or missing edge-case tests, and submit the review with `pull_request_review_write` (`method: "submit_pending"`, `event: "COMMENT"`) and a brief top-level summary.
+            4. Always submit a `COMMENT` review (never `APPROVE` or `REQUEST_CHANGES`).
+
+      - name: 'Verify a review was posted'
+        env:
+          GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
+          REPOSITORY: '${{ github.repository }}'
+          PR_NUMBER: '${{ github.event.pull_request.number || github.event.issue.number }}'
+          START_TIME: '${{ steps.start.outputs.time }}'
+        run: |-
+          COUNT=$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+            --jq "[.[] | select(.submitted_at >= \"${START_TIME}\")] | length")
+          if [ "${COUNT}" -lt 1 ]; then
+            echo "::error::Gemini completed without submitting a PR review."
+            exit 1
+          fi
