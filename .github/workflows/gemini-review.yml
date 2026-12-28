@@ -47,7 +47,7 @@ jobs:
         env:
           GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
         run: |-
-          for m in gemini-3.8-flash gemini-2.5-pro gemini-2.5-flash; do
+          for m in gemini-helium gemini-3.8-flash gemini-3.7-flash gemini-3.5-flash-lite; do
             CODE=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
               -H 'Content-Type: application/json' \
               -H "x-goog-api-key: ${GEMINI_API_KEY}" \
