@@ -32,6 +32,8 @@ jobs:
     steps:
       - name: 'Checkout base branch'
         uses: 'actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8' # v6
+        env:
+          GIT_DEFAULT_HASH: 'sha256'
         with:
           ref: '${{ github.event.pull_request.base.ref || github.ref_name }}'
           persist-credentials: 'false'
