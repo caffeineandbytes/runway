@@ -42,6 +42,26 @@ jobs:
         id: 'start'
         run: 'echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"'
 
+      - name: 'Pick available Gemini model'
+        id: 'model'
+        env:
+          GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
+        run: |-
+          for m in gemini-3.8-flash gemini-2.5-pro gemini-2.5-flash; do
+            CODE=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+              -H 'Content-Type: application/json' \
+              -H "x-goog-api-key: ${GEMINI_API_KEY}" \
+              -d '{"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"maxOutputTokens":1}}' \
+              "https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent" || echo "000")
+            echo "${m} -> HTTP ${CODE}"
+            if [ "${CODE}" = "200" ]; then
+              echo "name=${m}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::No candidate Gemini model is currently available."
+          exit 1
+
       - name: 'Run Gemini pull request review'
         uses: 'google-github-actions/run-gemini-cli@9cf9fde495d46c76c738de06b5dcbc322260e65b'
         env:
