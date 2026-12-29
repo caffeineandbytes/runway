@@ -1,6 +1,6 @@
 # Build plan
 
-The app is built in 25 chunks. Each one is a branch, a few Claude Code sessions at most, and a merge. Every phase ends with something that works.
+The app is built in 27 chunks. Each one is a branch, a few Claude Code sessions at most, and a merge. Every phase ends with something that works.
 
 Related: [architecture](docs/architecture.md) · [decisions](docs/adr/) · [rules for Claude Code](CLAUDE.md)
 
@@ -18,10 +18,12 @@ Once a chunk ships, delete its spec. Git keeps the history, and anything worth k
 
 **Changing the plan:** edit this file in the same branch as the work that prompted it. If the change affects the architecture, update `docs/architecture.md` and add a record in `docs/adr/`. Finished chunks stay as they are; new work gets a new chunk.
 
+**Exception:** a change that comes from trying an idea in the [prototype](https://claude.ai/artifact/AwXaKMKQK19KZcvW5YYRGF) gets its own branch and PR, since no chunk's work prompted it. Try it there first, change the plan, then bring the prototype back in line if the plan ended up different. The prototype is a demo with made-up data. It isn't a spec, and none of its code goes into the app.
+
 - Cheap to change at any time: screens, charts, receipt provider, import formats, doing receipts (phase 5) before projections (phases 3 and 4).
 - Expensive once real data exists: money representation, ledger shape, audit log. Settle these in chunks 2, 3, and 5a.
 
-**Closest review:** the diffs for chunks 2, 3, 5a, 5b, 9, 10, 12b, 13, and 18 get a line-by-line human read. Mistakes there produce wrong numbers without any error.
+**Closest review:** the diffs for chunks 2, 3, 5a, 5b, 5c, 9, 10, 12b, 12c, 13, and 18 get a line-by-line human read. Mistakes there produce wrong numbers without any error.
 
 ## Chunks
 
@@ -80,13 +82,23 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 **[ ] 5b. Transactions (M)**
 
-- Build: rename an account; add, change, and void transactions; transfers, card payments, and loan payments; marking a pending transaction as posted; a transaction list for each account; a history panel on each transaction.
+- Build: add, change, and void transactions; transfers, card payments, and loan payments; marking a pending transaction as posted; a transaction list for each account; a history panel on each transaction.
 - Loans: a payment is a transfer to the loan. Interest, and any escrow included in the payment, are separate transactions that raise the amount owed and count as spending. Escrow goes under Housing.
 - Database: grant `UPDATE` on `transactions`, with a trigger that allows only `status` from `pending` to `posted` and `voided_at` from null to a time. Column-level grants aren't an option, because `test_no_column_level_grants` forbids them.
 - Two tabs: every void, change, or posting first runs an `UPDATE` that matches only if the transaction isn't voided and still has the status the tab saw. Zero rows is a conflict, and nothing else is written. The unique `replaces_id` alone doesn't catch a stale tab. Test that a transaction can have only one replacement; no 5a test does.
 - Shared code: one helper builds the idempotency request from the body and path parameters, and one function adds a transaction together with its audit event, so no caller can forget either.
 - Settle in the spec: what happens to an idempotency key when a 401 interrupts a save. The save may have worked, but the sign-in screen replaces the form, so the user starts again with a new key and could save the transaction twice.
 - Done when: transfers, card payments, and loan payments never count as spending, but loan interest and escrow do; after a payment, its interest, and its escrow, the amount owed falls by the principal only; changing a transaction voids it and adds a linked replacement in one step, and the history shows both; two tabs changing one transaction produce a conflict instead of a lost update; the 5a ledger checks still pass after every kind of change.
+
+**[ ] 5c. Fixing accounts (S)**
+
+- Depends on chunk 5b, which it uses to void and replace opening balances.
+- Build: rename an account; change its opening balance; remove an account added by mistake.
+- Removing an account: allowed only when nothing but its opening balance is left unvoided. It voids the opening balance and marks the account removed in one database transaction. The row and its history stay, and the account disappears from every list. Otherwise it is refused, and the message says what to void or move first. Closing a real account that is no longer used is archiving, in chunk 15.
+- A removed account frees its name: the unique index on money account names leaves removed accounts out. Removing an account and adding it again is also how to fix a wrong type.
+- Opening balance: changing it voids it and adds a linked replacement, like any other transaction. Changing it to zero only voids it, and an account opened at zero can be given one. Settle in the spec what happens when a new date passes existing transactions, since those are already in the opening balance.
+- Database: grant `UPDATE` on `accounts`, with a trigger that allows only a new `name`, and `removed_at` from null to a time. Removing locks the account's row, and saving a transaction checks it, so a transaction can't land on an account while it is being removed.
+- Done when: a renamed account keeps its transactions, and a name already in use is refused; removing an account with only an opening balance hides it, keeps its history, and lets its name be used again; removing one with any other unvoided transaction is refused, including one saved at the same moment from another tab; a corrected opening balance shows in the account's balance and never counts as spending; the 5a ledger checks still pass after each of these.
 
 **[ ] 6. Private deployment and backups (M)**
 
@@ -115,12 +127,12 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 **[ ] 10. Projection engine (M)**
 
 - Build, in `core`: `project(accounts, schedule, as_of, end_date)` returning daily balances per account and, for each movement, the item that caused it. Each scheduled item moves money from one account to another, like the ledger. Include transfers and card payments. Report the lowest balance, its date, and the first day below a chosen threshold.
-- Watch for: loan interest (chunk 12b) depends on the balance that day, so don't assume every amount is known before the projection runs.
+- Watch for: loan interest (chunk 12b), savings and card interest, and card payments that follow the statement (chunk 12c) all depend on balances the projection itself produces, so don't assume every amount is known before it runs.
 - Done when: ending balance always equals opening balance plus all movements; a transfer changes the total only while it is in transit; results don't depend on input order; a hand-checked three-month example matches to the cent.
 
 **[ ] 11. Projection screen (M)**
 
-- Build: manage recurring and one-time items, pick an end date, see a balance chart and a day list. Clicking a day shows what moved the balance.
+- Build: manage recurring and one-time items, refuse to remove an account that the schedule uses, pick an end date, see a balance chart and a day list. Clicking a day shows what moved the balance.
 - Done when: going from an empty schedule to a projection takes under five minutes in a phone browser, and `make demo` loads an invented household so the app can be shown without real data.
 - **First useful release: live with it for a week before continuing.**
 
@@ -131,9 +143,16 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 **[ ] 12b. Loans (M)**
 
-- Build: loan terms (rate, rate changes from a given date, payment amount and schedule, any escrow included in the payment); interest calculated in `core`; the principal and interest in each payment; payoff date and total interest left; projections that include interest and stop payments once a loan is paid off.
+- Build: loan terms (rate, rate changes from a given date, payment amount and schedule, minimum payment, any escrow included in the payment); interest calculated in `core`; the principal and interest in each payment; payoff date and total interest left; projections that include interest and stop payments once a loan is paid off.
 - Watch for: lenders calculate interest differently (monthly or daily) and round differently. Settle which methods to support in the spec.
 - Done when: a hand-checked payoff schedule, for a payment that includes escrow, matches to the cent, including the smaller last payment; a rate change leaves everything before its date unchanged; an extra payment lowers the total interest and never moves the payoff date later, and a large enough one moves it earlier; a loan whose payment never pays it off says so instead of giving a date; a projection past the payoff date shows no further payments, and its loan balance matches the payoff schedule.
+
+**[ ] 12c. Interest and minimum payments (M)**
+
+- Depends on chunk 12b.
+- Build: an interest rate, with changes from a given date, for checking, savings, and credit cards (cash has none, and 0% is allowed); interest earned on savings and checking; card statement and due dates; card interest; a minimum payment rule for each card (a percentage of the balance, a percentage plus interest, or a fixed amount, with a floor); scheduled card payments that pay the statement balance, the minimum, or a fixed amount; a warning when a scheduled card or loan payment is below the minimum.
+- Watch for: a card usually charges no interest on purchases when the last statement was paid in full, so a rate alone isn't enough. Issuers and banks differ on daily balances, compounding, and rounding. Settle which methods to support in the spec. Projected interest is an estimate; the bank's actual figure is what gets recorded.
+- Done when: a hand-checked example matches to the cent for savings interest, a card paid in full (no interest), and a card paid at the minimum; each minimum rule is tested at its floor and when the balance is below the floor; an account at 0% projects exactly as it did before this chunk; actual interest that arrives from the bank is counted once, never on top of the projected amount.
 
 ### Phase 4: Plans
 
@@ -144,8 +163,9 @@ Deny rules don't stop [a script that opens the file itself](https://code.claude.
 
 **[ ] 14. Compare and save (M)**
 
-- Build: overlay up to four plans; table of ending balance, lowest balance and date, and difference from baseline; an explanation of which changes cause the difference. Save a run with its full inputs, input hash, and engine version. Compare an old run with what actually happened.
-- Done when: re-running a saved projection under its engine version reproduces it exactly, and the listed causes add up to the difference.
+- Build: overlay up to four plans; table of ending balance, lowest balance and date, cash minus debt, interest paid, and difference from baseline; an explanation of which changes cause the difference. Save a run with its full inputs, input hash, and engine version. Compare an old run with what actually happened.
+- Watch for: comparing plans on a checking balance alone makes paying only a card's minimum look best, because the growing debt is hidden. Rank plans on cash minus debt.
+- Done when: re-running a saved projection under its engine version reproduces it exactly, the listed causes add up to the difference, and paying only the minimum on a card that charges more than savings earn never ranks above paying it in full.
 
 ### Phase 5: Receipts
 
