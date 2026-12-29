@@ -20,7 +20,33 @@ env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 
 jobs:
+  # A PR that only touches docs skips every job but the secret scan. GitHub counts a job
+  # skipped by its `if` as passed, so the required checks don't hold up the merge.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and its parents
+          persist-credentials: false
+      # README.md isn't on the list, because the backend package is built with it.
+      # --no-renames, so moving a file into docs/ also lists the path it left.
+      - id: diff
+        if: github.event_name == 'pull_request'
+        run: |
+          # HEAD is GitHub's merge commit for the PR. Its first parent is the base branch.
+          changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+          echo "$changed"
+          if [ -n "$changed" ] && ! grep -qvE '^(docs/|PLAN\.md$|CLAUDE\.md$)' <<< "$changed"; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   backend:
+    needs: changes
+    # !cancelled(), so the job still runs if `changes` fails.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +58,8 @@ jobs:
       - run: make backend-check
 
   frontend:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,6 +69,8 @@ jobs:
       - run: make frontend-check
 
   api-types:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,6 +80,8 @@ jobs:
       - run: make api-types-check
 
   db:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       MIGRATION_DATABASE_URL: postgresql+psycopg://runway_owner:runway_owner@localhost:5433/runway
@@ -84,6 +116,8 @@ jobs:
       - run: make test-db
 
   e2e:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       MIGRATION_DATABASE_URL: postgresql+psycopg://runway_owner:runway_owner@localhost:5433/runway
@@ -130,6 +164,8 @@ jobs:
           --log-opts="--full-history --diff-filter=tuxdb HEAD" .
 
   deps:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
