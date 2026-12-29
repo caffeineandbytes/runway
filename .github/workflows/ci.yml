@@ -23,6 +23,7 @@ jobs:
   # A PR that only touches docs skips every job but the secret scan. GitHub counts a job
   # skipped by its `if` as passed, so the required checks don't hold up the merge.
   changes:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     outputs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
@@ -34,7 +35,6 @@ jobs:
       # README.md isn't on the list, because the backend package is built with it.
       # --no-renames, so moving a file into docs/ also lists the path it left.
       - id: diff
-        if: github.event_name == 'pull_request'
         run: |
           # HEAD is GitHub's merge commit for the PR. Its first parent is the base branch.
           changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
@@ -45,7 +45,7 @@ jobs:
 
   backend:
     needs: changes
-    # !cancelled(), so the job still runs if `changes` fails.
+    # !cancelled(), so the job still runs if `changes` fails or is skipped.
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
