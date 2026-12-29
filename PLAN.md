@@ -18,6 +18,8 @@ Once a chunk ships, delete its spec. Git keeps the history, and anything worth k
 
 **Changing the plan:** edit this file in the same branch as the work that prompted it. If the change affects the architecture, update `docs/architecture.md` and add a record in `docs/adr/`. Finished chunks stay as they are; new work gets a new chunk.
 
+**Exception:** a change that comes from trying an idea in the [prototype](https://claude.ai/artifact/AwXaKMKQK19KZcvW5YYRGF) gets its own branch and PR, since no chunk's work prompted it. Try it there first, change the plan, then bring the prototype back in line if the plan ended up different. The prototype is a demo with made-up data. It isn't a spec, and none of its code goes into the app.
+
 - Cheap to change at any time: screens, charts, receipt provider, import formats, doing receipts (phase 5) before projections (phases 3 and 4).
 - Expensive once real data exists: money representation, ledger shape, audit log. Settle these in chunks 2, 3, and 5a.
 
