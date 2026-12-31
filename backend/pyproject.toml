@@ -28,7 +28,7 @@ dev = [
   "import-linter>=2.18",
   "pip-audit>=2.9",
   "pre-commit>=4.2",
-  "basedpyright>=1.31",
+  "basedpyright>=1.40.3",
   "pytest>=8.4",
   "ruff>=0.17.8",
 ]
