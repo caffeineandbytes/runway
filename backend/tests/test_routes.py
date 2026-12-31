@@ -4,24 +4,29 @@ No database is needed: a request without a cookie is turned away before one is u
 database URL points nowhere, so a route that did use it would answer 500.
 """
 
+import json
 import logging
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
-from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from pydantic import PostgresDsn
 
 from finance.api.app import create_app
+from finance.api.auth import require_session
+from finance.core.ledger import MAX_AMOUNT
+from finance.services.sessions import SignedIn
 from finance.settings import Settings, SettingsError
+
+from .route_support import READ_METHODS, every_route
 
 ORIGIN = "https://runway.example.ts.net"
 PUBLIC_OPERATIONS = {"getHealth", "signIn"}
-READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
@@ -35,28 +40,14 @@ SECURITY_HEADERS = {
 # A constant, so a logged traceback, which quotes source lines, can't show the text itself.
 ERROR_MESSAGE = "Quokka failing row 2718281828"
 
+# Where these fields are in a createAccount body.
+AMOUNT = ("opening_balance", "balance", "amount")
+CURRENCY = ("opening_balance", "balance", "currency")
+DATE = ("opening_balance", "date")
+
 
 class RouteError(Exception):
     """Raised by a test's own route."""
-
-
-@dataclass(frozen=True)
-class RouteCall:
-    operation_id: str | None
-    method: str
-    path: str
-
-
-def every_route(app: FastAPI) -> list[RouteCall]:
-    calls: list[RouteCall] = []
-    for context in iter_route_contexts(app.routes):
-        assert context.path is not None
-        assert context.methods, f"{context.path} doesn't say which methods it takes"
-        operation_id: str | None = getattr(context, "operation_id", None)
-        calls.extend(
-            RouteCall(operation_id, method, context.path) for method in sorted(context.methods)
-        )
-    return calls
 
 
 def settings_with(ui_dir: Path | None = None) -> Settings:
@@ -86,6 +77,13 @@ def app() -> FastAPI:
 def client(app: FastAPI) -> Iterator[TestClient]:
     with client_for(app) as client:
         yield client
+
+
+@pytest.fixture
+def signed_in_client(app: FastAPI, client: TestClient) -> TestClient:
+    """Counts as signed in without a cookie or a database, so requests reach validation."""
+    app.dependency_overrides[require_session] = lambda: SignedIn(session_id=1, user_id=1)
+    return client
 
 
 def test_known_routes_are_in_the_route_list(app: FastAPI) -> None:
@@ -172,3 +170,129 @@ def test_unexpected_error_is_a_500_that_logs_its_type_but_not_its_message(
     assert_security_headers(response)
     assert "RouteError" in caplog.text
     assert ERROR_MESSAGE not in caplog.text
+
+
+# Input that is refused
+
+
+def post_json(client: TestClient, path: str, body: object, *, key: str | None = None) -> Response:
+    """Sends NaN and lone surrogates too, which the client's own json= refuses to encode."""
+    headers = {"Origin": ORIGIN, "Content-Type": "application/json"}
+    if key is not None:
+        headers["Idempotency-Key"] = key
+    return client.post(path, content=json.dumps(body), headers=headers)
+
+
+def account_request() -> dict[str, Any]:
+    """A valid createAccount body."""
+    return {
+        "name": "Test Card",
+        "type": "credit_card",
+        "opening_balance": {
+            "balance": {"amount": -4000, "currency": "USD"},
+            "date": "2026-12-24",
+        },
+    }
+
+
+def account_request_with(field: tuple[str, ...], value: object) -> dict[str, Any]:
+    """A valid createAccount body, except that this field has this value."""
+    body = account_request()
+    *parents, name = field
+    target = body
+    for parent in parents:
+        target = target[parent]
+    target[name] = value
+    return body
+
+
+def only_error(response: Response) -> dict[str, Any]:
+    """The one error in a 422 answer, which holds nothing but its type, place, and message."""
+    assert response.status_code == 422, response.text
+    [error] = response.json()["detail"]
+    assert set(error) == {"type", "loc", "msg"}
+    return error
+
+
+def test_every_keyed_write_route_needs_an_idempotency_key(
+    app: FastAPI,
+    signed_in_client: TestClient,
+    keyed_write_routes: Callable[[FastAPI], list[tuple[str, str, str]]],
+) -> None:
+    routes = keyed_write_routes(app)
+    assert "createAccount" in {operation_id for operation_id, _, _ in routes}
+    for operation_id, method, path in routes:
+        response = signed_in_client.request(method, path, headers={"Origin": ORIGIN})
+        assert response.status_code == 422, operation_id
+        places = [error["loc"] for error in response.json()["detail"]]
+        assert ["header", "Idempotency-Key"] in places, operation_id
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param(AMOUNT, 12.0, id="amount with a decimal point"),
+        pytest.param(AMOUNT, float("nan"), id="amount that is NaN"),
+        pytest.param(AMOUNT, MAX_AMOUNT + 1, id="amount a cent past the limit"),
+        pytest.param(AMOUNT, -MAX_AMOUNT - 1, id="amount owed a cent past the limit"),
+        pytest.param(CURRENCY, "XTS", id="test-only currency"),
+        pytest.param(("name",), "   ", id="blank name"),
+        pytest.param(("name",), "a" * 101, id="name of 101 characters"),
+        pytest.param(("name",), "Test\x00Card", id="name with a NUL"),
+        pytest.param(("name",), "Test\ud800Card", id="name with a lone surrogate"),
+        pytest.param(("type",), "expense", id="not a money account"),
+        pytest.param(DATE, 0, id="date as a number"),
+        pytest.param(DATE, "86400", id="date as a timestamp"),
+        pytest.param(DATE, "0024-12-24", id="date with a half-typed year"),
+        pytest.param(DATE, "2101-01-01", id="date past the last year allowed"),
+        pytest.param(("color",), "red", id="unknown field"),
+        pytest.param(("opening_balance", "color"), "red", id="unknown field in opening_balance"),
+        pytest.param(("opening_balance", "balance", "color"), "red", id="unknown field in balance"),
+    ],
+)
+def test_bad_account_request_is_refused_naming_the_field(
+    signed_in_client: TestClient, field: tuple[str, ...], value: object
+) -> None:
+    body = account_request_with(field, value)
+    response = post_json(signed_in_client, "/api/accounts", body, key=str(uuid4()))
+    assert only_error(response)["loc"] == ["body", *field]
+
+
+def test_malformed_idempotency_key_is_refused(signed_in_client: TestClient) -> None:
+    response = post_json(signed_in_client, "/api/accounts", account_request(), key="not-a-uuid")
+    assert only_error(response)["loc"] == ["header", "Idempotency-Key"]
+
+
+@pytest.mark.parametrize(
+    "as_of",
+    [
+        pytest.param("1766534400", id="timestamp"),
+        pytest.param("0024-12-24", id="half-typed year"),
+        pytest.param("2101-01-01", id="past the last year allowed"),
+    ],
+)
+def test_bad_as_of_is_refused(signed_in_client: TestClient, as_of: str) -> None:
+    response = signed_in_client.get("/api/accounts", params={"as_of": as_of})
+    assert only_error(response)["loc"] == ["query", "as_of"]
+
+
+def test_nan_password_is_refused_without_a_server_error(client: TestClient) -> None:
+    response = post_json(client, "/api/session", {"password": float("nan")})
+    assert only_error(response)["loc"] == ["body", "password"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "submitted"),
+    [
+        pytest.param(("name",), "Quokka\x00", "Quokka", id="name"),
+        pytest.param(AMOUNT, 1_000_000_000_001, "1000000000001", id="amount"),
+        pytest.param(DATE, "86400", "86400", id="date"),
+    ],
+)
+def test_refusal_does_not_repeat_what_was_sent(
+    signed_in_client: TestClient, field: tuple[str, ...], value: object, submitted: str
+) -> None:
+    body = account_request_with(field, value)
+    response = post_json(signed_in_client, "/api/accounts", body, key=str(uuid4()))
+    assert only_error(response)["loc"] == ["body", *field]
+    assert submitted not in response.text

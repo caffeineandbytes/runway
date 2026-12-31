@@ -103,7 +103,7 @@ Both routes are in `finance.api.accounts`, on the protected router.
 - `type`: a `MoneyAccountType`.
 - `amount`: a strict integer within ±`MAX_AMOUNT`. `12.0`, `"12"`, and `true` are refused. The limit is for requests only: a balance in a response is a sum and can be larger.
 - `currency`: only `USD`; anything else answers 422. The models can't use the `Currency` enum: in a request, its test-only `XTS` would pass and then break the database check, a 500.
-- `date` and `as_of`: only the text `YYYY-MM-DD`, from 1970-01-01 to 2100-12-31. Both use one type, `CalendarDate`, whose `BeforeValidator` checks the text. Without it Pydantic takes `0`, `"86400"`, and `as_of=1766534400` as dates _(checked)_. The range catches a half-typed year such as 0024. `CalendarDate` is for requests only: its validator accepts only text, so a response built from a `date` would fail _(checked)_.
+- `date` and `as_of`: only the text `YYYY-MM-DD`, from 1970-01-01 to 2100-12-31. Both use one type, `CalendarDate`, whose `BeforeValidator` checks the text. Without it Pydantic takes `0`, `"86400"`, and `as_of=1766534400` as dates _(checked)_. The check matches ASCII digits only (`[0-9]`), because Python's `\d` also matches digits from other scripts _(checked)_. The range catches a half-typed year such as 0024. `CalendarDate` is for requests only: its validator accepts only text, so a response built from a `date` would fail _(checked)_.
 - A future `date` is allowed, although the form refuses one. The server runs in UTC, so today's date for a user ahead of UTC can look like tomorrow's. Only the browser knows the user's date.
 - Unknown fields in the request body are refused, in nested objects too. Unknown query parameters are ignored.
 
@@ -127,7 +127,7 @@ Both routes are in `finance.api.accounts`, on the protected router.
 ```
 
 - Each error has only `type`, `loc`, and `msg`. FastAPI's default adds `input` and `ctx`, which repeat names and amounts. The generated client still lists both as optional on `ValidationError`, although the handler never sends them _(checked)_. Accepted.
-- The JSON is ASCII-escaped (`json.dumps` with its defaults). Starlette's `JSONResponse` can't encode `NaN`, `Infinity`, `1e400`, or a lone surrogate, so repeating one is a 500. `POST /api/session` with `{"password": NaN}` does that today _(checked)_.
+- The JSON is ASCII-escaped (`json.dumps` with its default `ensure_ascii`), and `allow_nan=False` means it can never hold a `NaN`. Starlette's `JSONResponse` can't encode `NaN`, `Infinity`, `1e400`, or a lone surrogate, so repeating one is a 500. `POST /api/session` with `{"password": NaN}` does that today _(checked)_.
 - A lone surrogate in the sign-in password still answers 500. It passes validation, and then argon2 can't encode it _(checked)_. Accepted, and not fixed here.
 - **Rule: `msg` never repeats a value.** A custom validator raises fixed text, never the value. Pydantic's own messages for the types used here state the rule, not the value _(checked)_, with one exception: a malformed UUID's message quotes one character of the key. Accepted. A discriminated union's message quotes the tag it was sent _(checked)_, so a request model can't use one.
 - `loc` names the field, so for an unknown field it repeats the name the client sent. Accepted.
@@ -154,11 +154,11 @@ Run `make api-types` and commit `frontend/openapi.json` and `frontend/src/api/sc
 
 Numbers are shared with the other parts, so this list has gaps. Tests with a database are marked `db`.
 
-**Fixtures for the HTTP tests with a database.** All of these exist:
+**Fixtures for the HTTP tests with a database.** All but `signed_in_device` exist:
 
 - `clean_ledger` empties the ledger and the idempotency keys, and keeps the seed rows. It doesn't empty `audit_events`.
 - `new_device` makes a browser that isn't signed in. It uses `clean_sign_in`, which empties `users`, `sessions`, and `audit_events`.
-- To sign in: `save_password(app_sessions, OLD_PASSWORD)`, then `signed_in_token(device, OLD_PASSWORD)`, both from `sign_in_support.py`. The device keeps the cookie.
+- To sign in: `save_password(app_sessions, OLD_PASSWORD)`, then `signed_in_token(device, OLD_PASSWORD)`, both from `sign_in_support.py`. The device keeps the cookie. A new fixture in `tests/db/conftest.py`, `signed_in_device`, does both, and both test files use it.
 - Both steps write audit events, so tests 9 and 14 compare row counts with those taken after sign-in, not with zero. `count_rows` is in `ledger_support.py`.
 
 **The route list.** Tests 8 and 9 both need it, but `tests/db` can't import it from `tests/test_routes.py`: Ruff bans `..` imports, and basedpyright can't resolve `from tests.test_routes import` _(checked)_. So, with no change to either's settings _(checked)_:
@@ -166,9 +166,10 @@ Numbers are shared with the other parts, so this list has gaps. Tests with a dat
 - `RouteCall`, `every_route`, and `READ_METHODS` move unchanged from `tests/test_routes.py` to a new `tests/route_support.py`. `test_routes.py` imports them with `from .route_support import`.
 - `tests/conftest.py` imports them the same way and adds the fixture `keyed_write_routes`, a `Callable[[FastAPI], list[tuple[str, str, str]]]`. It returns the operation ID, method, and path of every write route except `signIn` and `signOut`. It fails on a write route that has no operation ID, rather than skipping it. Pytest gives it to both files, and the plain tuple means neither needs to import a type.
 
-**With a database (`tests/db/test_accounts.py` for 6, 12, and 14; `tests/db/test_idempotency.py` for 9 and 10)**
+**With a database (`tests/db/test_accounts.py` for 6, 6a, 12, and 14; `tests/db/test_idempotency.py` for 9 and 10)**
 
 - **6.** Over HTTP, checking accounts "alpha" with `123456` and "Beta" with none, savings with `500000`, cash with `2000`, a card with `-4000`, and a loan with `-2500000` are listed in that order with those balances. Each `createAccount` answers 201 with exactly `id`, `name`, and `type`. The first name is sent as `"  alpha "` and comes back as `"alpha"`. The test compares the complete list, so the Opening Balances account or a starter category in it would fail. It adds the six in the reverse order, so sorting by ID would fail, and so would a name order that puts capitals first. The day before the opening date, all six show 0.
+- **6a.** The audit event for an account added over HTTP names the signed-in user: `actor_type` is `user`, and `actor_id` is the ID in `users`.
 - **9.** The keys of a map of sample requests must equal the operation IDs from `keyed_write_routes`, so a missing route, a stale entry, or an empty route list fails the test. Each sample is sent twice with one key. The first answer is 2xx (201 for `createAccount`), and the first send adds exactly one `idempotency_keys` row. Both answers match, status included, and the second adds no rows to any table, `audit_events` included.
 - **10.** The same key with a different body answers 409 `idempotency_key_reused` and saves nothing.
 - **12.** With "Visa" saved, "VISA" is refused with `account_name_taken` and leaves no key behind. The same key with a new name then works.
@@ -179,16 +180,16 @@ Numbers are shared with the other parts, so this list has gaps. Tests with a dat
 - **8.** `keyed_write_routes` includes `createAccount`. Every route in `keyed_write_routes` answers 422 with an error whose `loc` is `["header", "Idempotency-Key"]` when the header is missing.
 - **15.** Each case starts from one valid request, changes one thing, and gets a 422 whose only error has a `loc` naming that field:
   - **`createAccount`:**
-    - amount: `12.0`, `NaN`, and one past the limit
+    - amount: `12.0`, `NaN`, and one past the limit in each direction
     - currency: `XTS`
     - name: blank, one of 101 characters, one with a NUL character, and one with a lone surrogate
     - type: `expense`
-    - date: `0`, `"86400"`, and year 0024
-    - an unknown field, at the top level and in a nested object
+    - date: `0`, `"86400"`, year 0024, and `2101-01-01`
+    - an unknown field, at the top level, in `opening_balance`, and in its `balance`
     - a malformed `Idempotency-Key`
-  - **`listAccounts`:** `as_of=1766534400`, and year 0024.
+  - **`listAccounts`:** `as_of=1766534400`, year 0024, and `2101-01-01`.
   - **Sign-in:** a `NaN` password answers 422 in the handler's shape, not 500.
-  - **No repeated input:** the name "Quokka" followed by a NUL, and the amount `1000000000001`, are each refused. Each error has exactly `type`, `loc`, and `msg`. `Quokka` is absent from the first response's text, and `1000000000001` from the second's.
+  - **No repeated input:** the name "Quokka" followed by a NUL, the amount `1000000000001`, and the date `"86400"` are each refused. Each error has exactly `type`, `loc`, and `msg`. `Quokka`, `1000000000001`, and `86400` are each absent from their response's text.
 
   `NaN` and the surrogate must be sent as raw JSON text (`content=`) with `Content-Type: application/json`, because the test client's `json=` refuses to encode them _(checked)_. Without that header FastAPI doesn't parse the body, and the error's `loc` is only `["body"]` _(checked)_. Write the surrogate as the escape `\ud800`.
 

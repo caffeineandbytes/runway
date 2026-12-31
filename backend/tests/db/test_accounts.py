@@ -1,15 +1,18 @@
-"""The accounts a newly migrated database starts with, and finance.services.accounts."""
+"""The accounts a newly migrated database starts with, finance.services.accounts, and its API."""
 
 import traceback
 from datetime import date, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from finance.core.ledger import MAX_AMOUNT, AccountType, NewEntry, TransactionStatus
 from finance.core.money import Currency, Money
+from finance.db.audit import AuditWriteError
 from finance.services.accounts import (
     AccountBalance,
     AccountNameTakenError,
@@ -30,6 +33,7 @@ from .ledger_support import (
     count_rows,
     usd,
 )
+from .sign_in_support import stored_events
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("clean_ledger")]
 
@@ -305,3 +309,131 @@ def test_adding_a_card_with_an_opening_balance_writes_two_events(
         },
     ]
     assert chain_problems(app_sessions) == set()
+
+
+# Through the API
+
+
+def post_account(
+    device: TestClient,
+    name: str,
+    account_type: str,
+    *,
+    opening_cents: int | None = None,
+    key: UUID | None = None,
+) -> Response:
+    """Any opening balance is as of OPENED_ON."""
+    opening_balance = None
+    if opening_cents is not None:
+        opening_balance = {
+            "balance": {"amount": opening_cents, "currency": "USD"},
+            "date": OPENED_ON.isoformat(),
+        }
+    return device.post(
+        "/api/accounts",
+        json={"name": name, "type": account_type, "opening_balance": opening_balance},
+        headers={"Idempotency-Key": str(uuid4() if key is None else key)},
+    )
+
+
+def test_added_accounts_are_listed_in_order_with_their_balances(
+    signed_in_device: TestClient,
+) -> None:
+    # (name as sent, name as saved, type, opening balance), in the order they are listed.
+    accounts = [
+        ("  alpha ", "alpha", "checking", 123_456),
+        ("Beta", "Beta", "checking", None),
+        ("Test Savings", "Test Savings", "savings", 500_000),
+        ("Test Cash", "Test Cash", "cash", 2_000),
+        ("Test Card", "Test Card", "credit_card", -4_000),
+        ("Test Loan", "Test Loan", "loan", -2_500_000),
+    ]
+    ids: dict[str, int] = {}
+    # Added in reverse, so a list in the order they were added would be wrong.
+    for sent_name, name, account_type, opening_cents in reversed(accounts):
+        response = post_account(
+            signed_in_device, sent_name, account_type, opening_cents=opening_cents
+        )
+        assert response.status_code == 201, response.text
+        created = response.json()
+        assert created == {"id": created["id"], "name": name, "type": account_type}
+        ids[name] = created["id"]
+
+    day_before = OPENED_ON - timedelta(days=1)
+    for as_of, has_opened in ((OPENED_ON, True), (day_before, False)):
+        response = signed_in_device.get("/api/accounts", params={"as_of": as_of.isoformat()})
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "as_of": as_of.isoformat(),
+            "accounts": [
+                {
+                    "id": ids[name],
+                    "name": name,
+                    "type": account_type,
+                    "balance": {
+                        "amount": (opening_cents or 0) if has_opened else 0,
+                        "currency": "USD",
+                    },
+                }
+                for _, name, account_type, opening_cents in accounts
+            ],
+        }
+
+
+def test_audit_event_for_an_added_account_names_the_signed_in_user(
+    signed_in_device: TestClient, owner_engine: Engine
+) -> None:
+    created = post_account(signed_in_device, "Test Checking", "checking")
+    assert created.status_code == 201, created.text
+
+    with owner_engine.connect() as connection:
+        user_id = connection.execute(text("SELECT id FROM users")).scalar_one()
+    account_id = str(created.json()["id"])
+    assert stored_events(owner_engine)[-1] == (
+        "accounts",
+        account_id,
+        "create",
+        "user",
+        str(user_id),
+        None,
+    )
+
+
+def test_taken_name_is_a_conflict_and_its_key_can_be_used_again(
+    signed_in_device: TestClient, app_sessions: sessionmaker[Session]
+) -> None:
+    assert post_account(signed_in_device, "Visa", "credit_card").status_code == 201
+    with app_sessions() as session:
+        keys_before = count_rows(session, "idempotency_keys")
+    key = uuid4()
+
+    refused = post_account(signed_in_device, "VISA", "credit_card", key=key)
+
+    assert refused.status_code == 409
+    assert refused.json() == {"detail": "account_name_taken"}
+    with app_sessions() as session:
+        assert count_rows(session, "idempotency_keys") == keys_before
+    corrected = post_account(signed_in_device, "Other Visa", "credit_card", key=key)
+    assert corrected.status_code == 201, corrected.text
+
+
+def test_nothing_is_saved_if_the_second_audit_event_cannot_be_written(
+    signed_in_device: TestClient,
+    app_sessions: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tables = ("accounts", "transactions", "entries", "idempotency_keys", "audit_events")
+    with app_sessions() as session:
+        before = [count_rows(session, table) for table in tables]
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise AuditWriteError
+
+    # Only the transaction's event goes through here. The account's is written first.
+    monkeypatch.setattr("finance.services.ledger.record_event", fail)
+    response = post_account(signed_in_device, "Test Checking", "checking", opening_cents=100_000)
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "internal_error"}
+    with app_sessions() as session:
+        assert [count_rows(session, table) for table in tables] == before
