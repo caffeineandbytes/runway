@@ -24,7 +24,7 @@ verify-audit = "finance.cli.verify_audit:main"
 [dependency-groups]
 dev = [
   "httpx2>=2.18",
-  "hypothesis>=6.177.1",
+  "hypothesis>=6.179.0",
   "import-linter>=2.18",
   "pip-audit>=2.9",
   "pre-commit>=4.2",
