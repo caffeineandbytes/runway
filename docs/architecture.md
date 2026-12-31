@@ -83,6 +83,7 @@ Every transaction has two or more entries that add up to zero. Categories are ac
 Spending is the total of entries in expense categories, so transfers and card payments can't be counted as spending. The UI shows income as a positive number and never mentions debits or credits.
 
 - **Balance:** the sum of an account's entries dated on or before a given day, leaving out voided transactions. Pending transactions count, because that money is already spoken for, so a balance can differ from the bank's posted one. Entries with a later date don't count.
+- **Today's date:** the browser sends it as `as_of`. The server runs in UTC, where it is already tomorrow on a US evening.
 - **Credit cards and loans:** the balance is negative while money is owed.
 - **Opening balance:** the balance at the end of its day, so transactions on or before that date are already in it. It is stored as a transaction between the account and Opening Balances, an account that is neither income nor an expense, so it never counts as spending. A zero opening balance adds no transaction.
 
@@ -97,7 +98,7 @@ Spending is the total of entries in expense categories, so transfers and card pa
 
 ## Idempotency
 
-A client sends a key with each write except sign-in and sign-out, where repeating does no harm, so that sending it again can't save it twice. `run_once` in `finance.services.idempotency` handles this:
+A client sends a key with each write except sign-in and sign-out, where repeating does no harm, so that sending it again can't save it twice. Every write route takes the key, a UUID, in the `Idempotency-Key` header. `run_once` in `finance.services.idempotency` handles this:
 
 - **First time:** it saves the key, does the write, and stores the response with the key, all in one database transaction.
 - **Same key, same request:** it returns the stored response and writes nothing. If the first request is still running, the second waits for it.
@@ -106,6 +107,14 @@ A client sends a key with each write except sign-in and sign-out, where repeatin
 - **Lock order:** the key first, then all ledger rows, then the audit log.
 
 Keys are kept for good.
+
+## Validation errors
+
+Bad input gets a 422 from one handler, `finance.api.errors`, on every route. Each error has only `type`, `loc`, and `msg`, and `msg` never repeats a submitted value:
+
+- **Custom validators** raise fixed text, never the value.
+- **Request models** use no discriminated unions, because their errors quote the input.
+- **Two accepted exceptions:** a malformed UUID's `msg` quotes one character of it, and `loc` repeats the name of an unknown field.
 
 ## Sign-in
 

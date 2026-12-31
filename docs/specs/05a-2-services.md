@@ -11,7 +11,7 @@ Facts marked _(checked)_ were tried on PostgreSQL 18, or tried or read in the in
 - **Builds:** the ledger rules in `finance.core`, the ledger, accounts, and idempotency services, and their audit events.
 - **Out of scope:**
   - Tables, constraints, and seed rows (part 1), routes, request validation, and the `Idempotency-Key` header (part 3), and the UI (part 4).
-  - Changing, voiding, or posting a transaction, and renaming an account (5b).
+  - Changing, voiding, or posting a transaction (5b), and renaming an account (5c).
 
 **Relies on part 1**, which owns these. The models are in `finance.db`:
 

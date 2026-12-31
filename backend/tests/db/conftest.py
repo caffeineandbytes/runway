@@ -17,6 +17,8 @@ from finance.api.app import create_app
 from finance.db import make_engine, make_session_factory
 from finance.settings import Settings, load_settings
 
+from .sign_in_support import OLD_PASSWORD, save_password, signed_in_token
+
 TEST_DATABASE_SUFFIX = "_test"
 
 
@@ -165,3 +167,14 @@ def new_device(db_settings: Settings, clean_sign_in: None) -> Iterator[Callable[
             return devices.enter_context(client)
 
         yield make
+
+
+@pytest.fixture
+def signed_in_device(
+    app_sessions: sessionmaker[Session], new_device: Callable[[], TestClient]
+) -> TestClient:
+    """A browser that is signed in."""
+    save_password(app_sessions, OLD_PASSWORD)
+    device = new_device()
+    signed_in_token(device, OLD_PASSWORD)
+    return device

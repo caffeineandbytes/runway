@@ -4,9 +4,11 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.exceptions import RequestValidationError
 
-from finance.api import health, session
+from finance.api import accounts, health, session
 from finance.api.auth import require_session
+from finance.api.errors import answer_invalid_request
 from finance.api.middleware import SecurityMiddleware
 from finance.db import make_engine, make_session_factory
 from finance.settings import Settings, SettingsError, load_settings
@@ -43,6 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None,
     )
     app.add_middleware(SecurityMiddleware)
+    app.exception_handler(RequestValidationError)(answer_invalid_request)
     app.include_router(_public_routes())
     app.include_router(_protected_routes())
     return app
@@ -60,4 +63,5 @@ def _protected_routes() -> APIRouter:
     """Every other route. The dependency answers 401 without a session."""
     router = APIRouter(prefix="/api", dependencies=[Depends(require_session)])
     router.include_router(session.protected_router)
+    router.include_router(accounts.router)
     return router

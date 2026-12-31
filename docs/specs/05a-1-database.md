@@ -122,7 +122,7 @@ The expected grants in `test_roles.py` gain the four new tables. That proves the
 
 **Accounts (`tests/db/test_accounts.py`)**
 
-- **16a.** The migrated database has exactly one Opening Balances account and the starter categories. (16b, in part 3, checks that `listAccounts` returns none of them.)
+- **16a.** The migrated database has exactly one Opening Balances account and the starter categories. (Test 6, in part 3, checks that `listAccounts` returns none of them.)
 
 ## Docs to update
 

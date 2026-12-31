@@ -1,19 +1,37 @@
-"""finance.services.idempotency."""
+"""finance.services.idempotency, and sending a write twice through the API."""
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from finance.api.app import create_app
 from finance.services.idempotency import IdempotencyKeyReusedError, run_once
 
-from .ledger_support import NOW
+from .ledger_support import NOW, count_rows
 from .sign_in_support import backend_pid, wait_until_blocked
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("clean_ledger")]
+
+# For each write route that takes a key: a valid body, and the status of a successful answer.
+SAMPLE_REQUESTS: dict[str, tuple[dict[str, object], int]] = {
+    "createAccount": (
+        {
+            "name": "Test Checking",
+            "type": "checking",
+            "opening_balance": {
+                "balance": {"amount": 100_000, "currency": "USD"},
+                "date": "2026-12-20",
+            },
+        },
+        201,
+    ),
+}
 
 
 def save(
@@ -101,3 +119,57 @@ def test_key_reused_for_something_else_is_refused(
     with app_sessions() as session, pytest.raises(IdempotencyKeyReusedError):
         save(session, key, "from the second", writes, operation=operation, request=request_json)
     assert writes == ["from the first"]
+
+
+# Through the API
+
+
+def count_every_table(owner_engine: Engine) -> dict[str, int]:
+    """Rows in each table. As the owner, because the app role can't read them all."""
+    with Session(owner_engine) as session:
+        tables = session.scalars(
+            text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+        ).all()
+        return {table: count_rows(session, table) for table in tables}
+
+
+def test_every_keyed_write_sent_twice_is_done_once_and_answered_the_same(
+    signed_in_device: TestClient,
+    owner_engine: Engine,
+    keyed_write_routes: Callable[[FastAPI], list[tuple[str, str, str]]],
+) -> None:
+    routes = keyed_write_routes(create_app())
+    assert {operation_id for operation_id, _, _ in routes} == set(SAMPLE_REQUESTS)
+    for operation_id, method, path in routes:
+        body, success = SAMPLE_REQUESTS[operation_id]
+        headers = {"Idempotency-Key": str(uuid4())}
+        before = count_every_table(owner_engine)
+
+        first = signed_in_device.request(method, path, json=body, headers=headers)
+        assert first.status_code == success, (operation_id, first.text)
+        after_first = count_every_table(owner_engine)
+        assert after_first["idempotency_keys"] == before["idempotency_keys"] + 1, operation_id
+
+        # The same request, although its JSON text differs.
+        reordered = dict(reversed(body.items()))
+        second = signed_in_device.request(method, path, json=reordered, headers=headers)
+        assert (second.status_code, second.text) == (first.status_code, first.text), operation_id
+        assert count_every_table(owner_engine) == after_first, operation_id
+
+
+def test_key_reused_with_a_different_body_is_a_conflict_and_saves_nothing(
+    signed_in_device: TestClient, owner_engine: Engine
+) -> None:
+    body, _ = SAMPLE_REQUESTS["createAccount"]
+    headers = {"Idempotency-Key": str(uuid4())}
+    first = signed_in_device.post("/api/accounts", json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    before = count_every_table(owner_engine)
+
+    second = signed_in_device.post(
+        "/api/accounts", json={**body, "name": "Test Savings"}, headers=headers
+    )
+
+    assert second.status_code == 409
+    assert second.json() == {"detail": "idempotency_key_reused"}
+    assert count_every_table(owner_engine) == before
