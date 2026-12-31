@@ -16,7 +16,7 @@ from typing import Self
 ONE_DAY = timedelta(days=1)
 
 
-def _require_date(value: object, name: str) -> None:
+def require_date(value: object, name: str) -> None:
     """Raise TypeError unless value is exactly a date (a datetime is rejected)."""
     if type(value) is not date:
         raise TypeError(f"{name} must be a date")
@@ -40,15 +40,15 @@ class DateRange:
 
     def __post_init__(self) -> None:
         """Raise TypeError for a datetime, and ValueError when end < start."""
-        _require_date(self.start, "start")
-        _require_date(self.end, "end")
+        require_date(self.start, "start")
+        require_date(self.end, "end")
         _require_ordered(self.start, self.end, "start", "end")
 
     @classmethod
     def inclusive(cls, first: date, last: date) -> Self:
         """The range [first, last + 1 day), for when a person names both ends."""
-        _require_date(first, "first")
-        _require_date(last, "last")
+        require_date(first, "first")
+        require_date(last, "last")
         _require_ordered(first, last, "first", "last")
         return cls(first, last + ONE_DAY)
 
@@ -70,20 +70,20 @@ class DateRange:
 
 def month_start(day: date) -> date:
     """The 1st of day's month."""
-    _require_date(day, "day")
+    require_date(day, "day")
     return day.replace(day=1)
 
 
 def month_end(day: date) -> date:
     """The last calendar day of day's month (an inclusive date)."""
-    _require_date(day, "day")
+    require_date(day, "day")
     _, days_in_month = monthrange(day.year, day.month)
     return day.replace(day=days_in_month)
 
 
 def month_range(day: date) -> DateRange:
     """[month_start(day), 1st of the next month)."""
-    _require_date(day, "day")
+    require_date(day, "day")
     return DateRange(month_start(day), month_end(day) + ONE_DAY)
 
 
@@ -95,7 +95,7 @@ def add_months(original: date, months: int) -> date:
     """
     if type(months) is not int:
         raise TypeError("months must be an int")
-    _require_date(original, "original")
+    require_date(original, "original")
 
     total = original.month - 1 + months  # 0-based month index
     year_offset, month_index = divmod(total, 12)  # month_index is 0-11

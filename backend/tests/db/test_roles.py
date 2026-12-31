@@ -32,12 +32,20 @@ TABLE_PRIVILEGES = (
 # Everything runway_app may do to each table in public. A table missing here fails
 # test_app_grants_match_the_expected_map, so each new table has to be decided on.
 EXPECTED_APP_GRANTS: dict[str, frozenset[str]] = {
+    # No UPDATE yet: nothing changes an account after it is created.
+    "accounts": frozenset({"SELECT", "INSERT"}),
     # The app never reads Alembic's bookkeeping.
     "alembic_version": frozenset(),
     # Insert-only: an event is never changed or removed.
     "audit_events": frozenset({"SELECT", "INSERT"}),
+    # Insert-only: ledger rows are never changed or removed.
+    "entries": frozenset({"SELECT", "INSERT"}),
+    # UPDATE fills in the response after the key is claimed. Keys are kept for good.
+    "idempotency_keys": frozenset({"SELECT", "INSERT", "UPDATE"}),
     # DELETE because sessions expire.
     "sessions": frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),
+    # No UPDATE yet: nothing changes a transaction after it is created.
+    "transactions": frozenset({"SELECT", "INSERT"}),
     # There is one user, and it is never removed.
     "users": frozenset({"SELECT", "INSERT", "UPDATE"}),
 }

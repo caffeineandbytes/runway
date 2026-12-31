@@ -17,6 +17,8 @@ from finance.api.app import create_app
 from finance.db import make_engine, make_session_factory
 from finance.settings import Settings, load_settings
 
+from .sign_in_support import OLD_PASSWORD, save_password, signed_in_token
+
 TEST_DATABASE_SUFFIX = "_test"
 
 
@@ -85,8 +87,8 @@ def _test_database_only(app_engine: Engine, owner_engine: Engine) -> None:
 def test_support(owner_engine: Engine) -> None:
     """A table for tests that need a change to go with an audit event.
 
-    No financial table exists yet, and the app role can't create one. This schema lives
-    only in the test database; it isn't a migration.
+    It is kept separate from the real tables, and the app role can't create it. This
+    schema lives only in the test database; it isn't a migration.
     """
     with owner_engine.begin() as connection:
         connection.execute(text("CREATE SCHEMA IF NOT EXISTS test_support"))
@@ -129,6 +131,24 @@ def clean_sign_in(owner_engine: Engine) -> None:
 
 
 @pytest.fixture
+def clean_ledger(owner_engine: Engine) -> None:
+    """Empties the ledger and idempotency keys, and removes money accounts, before a test.
+
+    Only the owner can. The accounts the migration adds stay.
+    """
+    with owner_engine.begin() as connection:
+        # A test that failed with a transaction still open would otherwise hang the run.
+        connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+        connection.execute(text("TRUNCATE entries, transactions, idempotency_keys"))
+        connection.execute(
+            text(
+                "DELETE FROM accounts"
+                " WHERE type IN ('checking', 'savings', 'credit_card', 'cash', 'loan')"
+            )
+        )
+
+
+@pytest.fixture
 def new_device(db_settings: Settings, clean_sign_in: None) -> Iterator[Callable[[], TestClient]]:
     """Makes browsers that aren't signed in, each with its own cookies.
 
@@ -147,3 +167,14 @@ def new_device(db_settings: Settings, clean_sign_in: None) -> Iterator[Callable[
             return devices.enter_context(client)
 
         yield make
+
+
+@pytest.fixture
+def signed_in_device(
+    app_sessions: sessionmaker[Session], new_device: Callable[[], TestClient]
+) -> TestClient:
+    """A browser that is signed in."""
+    save_password(app_sessions, OLD_PASSWORD)
+    device = new_device()
+    signed_in_token(device, OLD_PASSWORD)
+    return device
