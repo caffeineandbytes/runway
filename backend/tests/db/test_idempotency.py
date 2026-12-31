@@ -150,7 +150,9 @@ def test_every_keyed_write_sent_twice_is_done_once_and_answered_the_same(
         after_first = count_every_table(owner_engine)
         assert after_first["idempotency_keys"] == before["idempotency_keys"] + 1, operation_id
 
-        second = signed_in_device.request(method, path, json=body, headers=headers)
+        # The same request, although its JSON text differs.
+        reordered = dict(reversed(body.items()))
+        second = signed_in_device.request(method, path, json=reordered, headers=headers)
         assert (second.status_code, second.text) == (first.status_code, first.text), operation_id
         assert count_every_table(owner_engine) == after_first, operation_id
 

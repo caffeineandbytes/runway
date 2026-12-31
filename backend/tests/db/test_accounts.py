@@ -426,7 +426,10 @@ def test_nothing_is_saved_if_the_second_audit_event_cannot_be_written(
     with app_sessions() as session:
         before = [count_rows(session, table) for table in tables]
 
+    failed: list[bool] = []
+
     def fail(*_args: object, **_kwargs: object) -> None:
+        failed.append(True)
         raise AuditWriteError
 
     # Only the transaction's event goes through here. The account's is written first.
@@ -435,5 +438,6 @@ def test_nothing_is_saved_if_the_second_audit_event_cannot_be_written(
 
     assert response.status_code == 500
     assert response.json() == {"detail": "internal_error"}
+    assert failed == [True]  # Any other error would also be a 500 that saves nothing.
     with app_sessions() as session:
         assert [count_rows(session, table) for table in tables] == before

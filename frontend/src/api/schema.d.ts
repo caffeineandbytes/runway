@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Accounts */
+        get: operations["listAccounts"];
+        put?: never;
+        /** Create Account */
+        post: operations["createAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -47,6 +65,48 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountBalanceResponse */
+        AccountBalanceResponse: {
+            balance: components["schemas"]["MoneyResponse"];
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            type: components["schemas"]["MoneyAccountType"];
+        };
+        /** AccountListResponse */
+        AccountListResponse: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountBalanceResponse"][];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+        };
+        /** AccountResponse */
+        AccountResponse: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            type: components["schemas"]["MoneyAccountType"];
+        };
+        /** CreateAccountConflict */
+        CreateAccountConflict: {
+            /**
+             * Detail
+             * @enum {string}
+             */
+            detail: "account_name_taken" | "idempotency_key_reused";
+        };
+        /** CreateAccountRequest */
+        CreateAccountRequest: {
+            /** Name */
+            name: string;
+            opening_balance: components["schemas"]["OpeningBalanceRequest"] | null;
+            type: components["schemas"]["MoneyAccountType"];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -59,6 +119,37 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** @enum {string} */
+        MoneyAccountType: "checking" | "savings" | "credit_card" | "cash" | "loan";
+        /** MoneyRequest */
+        MoneyRequest: {
+            /** Amount */
+            amount: number;
+            /**
+             * Currency
+             * @constant
+             */
+            currency: "USD";
+        };
+        /** MoneyResponse */
+        MoneyResponse: {
+            /** Amount */
+            amount: number;
+            /**
+             * Currency
+             * @constant
+             */
+            currency: "USD";
+        };
+        /** OpeningBalanceRequest */
+        OpeningBalanceRequest: {
+            balance: components["schemas"]["MoneyRequest"];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
         };
         /** SignInRequest */
         SignInRequest: {
@@ -90,6 +181,81 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listAccounts: {
+        parameters: {
+            query: {
+                as_of: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    createAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateAccountConflict"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;

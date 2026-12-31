@@ -84,4 +84,5 @@ sequenceDiagram
 - Someone who takes over the API process could replace the password hash. They could already read all the data.
 - `make dev` doesn't send the content security policy, because Vite's live reload needs inline scripts. The end-to-end tests use the built UI, which does.
 - Safari may refuse the `Secure` cookie on `http://localhost`. Develop in Chrome or Firefox.
-- FastAPI's 422 repeats a malformed sign-in body to whoever sent it, so never log 422 bodies.
+- A lone surrogate in the sign-in password answers 500, because argon2 can't encode it.
+- A 422 can repeat a field name the client sent, in `loc`, so never log 422 bodies.
